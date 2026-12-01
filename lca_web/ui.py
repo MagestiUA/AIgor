@@ -648,9 +648,35 @@ def controls_bar() -> rx.Component:
                       rx.text("веб-пошук", class_name="text-xs text-gray-500"),
                       class_name="items-center gap-1"),
             rx.hstack(
+                rx.cond(
+                    State.multiagent,
+                    rx.hstack(
+                        rx.text("критик:", class_name="text-xs text-gray-500"),
+                        rx.select.root(
+                            rx.select.trigger(variant="soft", width="7.4rem"),
+                            rx.select.content(
+                                rx.select.item("запитувати", value="ask"),
+                                rx.select.item("дозволити", value="allow"),
+                                rx.select.item("заборонити", value="deny"),
+                            ),
+                            value=State.critic_run, on_change=State.set_critic_run, size="1",
+                        ),
+                        title="Запуск коду критиком: запитувати перед кожною новою командою, запускати самому або "
+                              "лише читати код без запуску",
+                        class_name="items-center gap-1",
+                    ),
+                    rx.fragment(),
+                ),
+                rx.hstack(
+                    rx.text("мультиагентне", class_name="text-xs text-gray-500"),
+                    rx.switch(checked=State.multiagent, on_change=State.set_multiagent, size="1"),
+                    title="Мультиагентне кодування: після плану незалежний критик перевіряє, чи код запускається й чи "
+                          "зроблено те, що просили; знайдені проблеми координатор віддає на виправлення",
+                    class_name="items-center gap-2",
+                ),
                 rx.text("план наперед", class_name="text-xs text-gray-500"),
                 rx.switch(checked=State.plan_first, on_change=State.set_plan_first, size="1"),
-                class_name="items-center gap-2",
+                class_name="items-center gap-2 flex-wrap justify-end",
             ),
         ),
         rx.cond(

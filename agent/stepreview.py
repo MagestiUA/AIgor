@@ -180,6 +180,37 @@ def apply_decision(plan, dec: Decision, current_id: int, allow_change: bool) -> 
     return changed
 
 
+# ── Мультиагентний режим: координатор за вердиктом критика роздає виправлення ─────────────
+FIX_SYSTEM = (
+    "You are the COORDINATOR of a coding team. An independent CRITIC checked the finished work against the user's task "
+    "and reported problems with evidence (commands with output, file:line with code). Decide what went wrong and give "
+    "fix steps for your executors: 1-4 SMALL steps, each ONE concrete change or command with a checkable result, naming "
+    "exact files and functions. If a reported problem is not real or is outside the user's task, do not create a step "
+    "for it and say why in comment. Reply ONLY as JSON: {\"comment\": \"...\", \"steps\": [\"...\"]}. "
+    "comment: 1-2 short sentences in the user's language, first person: what went wrong and what you do now."
+)
+FIX_SCHEMA = {
+    "type": "object",
+    "properties": {"comment": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}}},
+    "required": ["comment", "steps"],
+}
+
+
+def plan_fixes(plan_text: str, critic_report: str, client) -> tuple[list[str], str]:
+    """-> (кроки-виправлення ≤4, коментар координатора). Збій/сміття моделі → ([], '') — без виправлень."""
+    try:
+        msg = client.chat([{"role": "system", "content": FIX_SYSTEM},
+                           {"role": "user", "content": f"{plan_text}\n\n{critic_report}"}],
+                          profile=config.EXECUTOR, fmt=FIX_SCHEMA)
+        d = json.loads(msg.get("content") or "")
+    except Exception:                                           # noqa: BLE001
+        return [], ""
+    if not isinstance(d, dict):
+        return [], ""
+    steps = [str(s).strip() for s in (d.get("steps") or []) if str(s).strip()][:4]
+    return steps, str(d.get("comment") or "").strip()[:500]
+
+
 # ── Звірка узгодженості виконаного плану (після всіх кроків) ───────────────────
 CONSISTENCY_SYSTEM = (
     "You review an executed plan (compact slice: steps, statuses, short results). Decide "

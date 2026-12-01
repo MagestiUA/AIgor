@@ -408,6 +408,14 @@ class _PlanUI:
         async with self.st:
             return StepRun(final, log, list(self.st._step_touched), list(self.st._step_actions))
 
+    def loop_hooks(self):
+        """Хуки циклу критика: ті самі картки активності, що й у кроків (запити до моделі, дії, результати)."""
+        return _UIHooks(self.st, self.cid, self.stop_event)
+
+    async def confirm(self, text: str) -> bool:
+        """Дозвіл на запуск команди критиком (режим «запитувати» / небезпечна команда) — той самий діалог, що й для консолі."""
+        return await self.st._confirm_async(text)
+
 
 class State(rx.State):
     sessions: list[dict] = []
@@ -418,6 +426,8 @@ class State(rx.State):
     edits: str = "ask"
     shell: str = "smart"
     plan_first: bool = False
+    multiagent: bool = False               # мультиагентне кодування (код-режим): незалежний критик після плану
+    critic_run: str = "ask"                # запуск коду критиком: allow | ask | deny
     references: list[str] = []
     extra_dirs: list[str] = []             # додаткові теки проєкту (читання+запис, абс. шляхи)
     extra_input: str = ""
@@ -871,6 +881,8 @@ class State(rx.State):
         self.edits = s.permissions.get("edits", "ask")
         self.shell = s.permissions.get("shell", "smart")
         self.plan_first = s.plan_first
+        self.multiagent = s.multiagent
+        self.critic_run = s.critic_run if s.critic_run in ("allow", "ask", "deny") else "ask"
         self.references = list(s.reference_files)
         self.extra_dirs = list(s.extra_dirs)
         self.shown_count = SHOWN_STEP
@@ -924,6 +936,8 @@ class State(rx.State):
         s.project_root = self.project_root
         s.permissions = {"edits": self.edits, "shell": self.shell}
         s.plan_first = self.plan_first
+        s.multiagent = bool(self.multiagent)
+        s.critic_run = self.critic_run
         s.reference_files = [str(x) for x in self.references]   # розгорнути проксі
         s.extra_dirs = [str(x) for x in self.extra_dirs]
         sess.save_session(s)
@@ -1095,6 +1109,16 @@ class State(rx.State):
     @rx.event
     def set_plan_first(self, v: bool):
         self.plan_first = v
+        self._save_current()
+
+    @rx.event
+    def set_multiagent(self, v: bool):
+        self.multiagent = bool(v)
+        self._save_current()
+
+    @rx.event
+    def set_critic_run(self, v: str):
+        self.critic_run = v if v in ("allow", "ask", "deny") else "ask"
         self._save_current()
 
     # ── Налаштування (#9) ──────────────────────────────────────────────────────
@@ -1616,6 +1640,8 @@ class State(rx.State):
             cid = self.current_id
             env = PlanEnv(root=root, roots_note=self._roots_note(), autonomous=self.edits == "auto",
                           summary=self.context_summary, session_id=cid,
+                          multiagent=bool(self.multiagent), critic_run=self.critic_run,
+                          extra_roots=[str(x) for x in self.extra_dirs],
                           # хвіст розмови після підсумку — знімок на старті плану (далі в чат ідуть самі кроки плану)
                           tail=tail_for_plan(convo.dialogue_tail(list(self.messages), self.summary_upto)),
                           att_note=self._attachments_note())

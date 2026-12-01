@@ -40,6 +40,9 @@ class PlanUI(Protocol):
     async def save_pending(self, plan) -> None: ...
     def take_live_notes(self) -> list[str]: ...
     async def run_step(self, step_text: str, *, title: str, context: str, checkpoint=None) -> StepRun: ...
+    # лише для мультиагентного режиму (критик): хуки циклу для відображення дій і діалог дозволу на запуск
+    def loop_hooks(self): ...
+    async def confirm(self, text: str) -> bool: ...
 
 
 @dataclass
@@ -52,6 +55,9 @@ class PlanEnv:
     session_id: str = ""              # для індексу нотаток сесії
     tail: str = ""                    # дослівний хвіст розмови на старті плану
     att_note: str = ""                # перелік вкладень
+    multiagent: bool = False          # мультиагентне кодування: незалежний критик замість звірки (docs/uk/MULTIAGENT_PLAN.md)
+    critic_run: str = "ask"           # запуск коду критиком: allow | ask | deny
+    extra_roots: list = field(default_factory=list)   # додаткові теки проєкту (критик читає й там)
 
 
 def step_context(env: PlanEnv, plan, step) -> str:
@@ -218,7 +224,8 @@ class PlanRunner:
             if any(s.status != "done" for s in plan.steps):
                 await self.ui.save_pending(plan)              # можна відновити кнопкою «Виконати»
         elif touched_by_step:
-            verify_note = await self.verify(plan, touched_by_step)
+            verify_note = await (self.critique(plan, touched_by_step) if self.env.multiagent
+                                 else self.verify(plan, touched_by_step))
         report = ""
         if not stopped and sum(1 for s in plan.steps if not s.is_noop) >= 2:
             await self.ui.status("Готую підсумок…")
@@ -227,6 +234,61 @@ class PlanRunner:
             await self.ui.say("**Підсумок виконання**\n\n" + report, "answer")
         await self.ui.say("⛔ Зупинено — решту можна продовжити кнопкою «Виконати»" if stopped else "Готово ✓")
         return render_for_planner(plan) + (f"\n{verify_note}" if verify_note else "")
+
+    async def _exec_step(self, plan, step, touched_by_step: dict) -> tuple[bool, str]:
+        """Виконати ОДИН крок (без перегляду планувальником) — для кроків-виправлень після критика."""
+        await self.ui.status(f"Виправлення #{step.id}: {step.description[:50]}")
+        run = await self.ui.run_step(step.description, title=step.description[:60],
+                                     context=step_context(self.env, plan, step))
+        ok = bool(run.log) and not is_incomplete(run.final)
+        plan.set_result(step.id, "done" if ok else "failed", run.final or "—")
+        step.report = review.facts_report(run.actions)
+        if run.touched:
+            touched_by_step.setdefault(step.id, []).extend(run.touched)
+            plan.facts["змінені файли"] = ", ".join(dict.fromkeys(
+                f for fl in touched_by_step.values() for f in fl))[:500]
+        return ok, run.final
+
+    async def critique(self, plan, touched_by_step: dict) -> str:
+        """Мультиагентний режим: НЕЗАЛЕЖНИЙ критик (agent/critic.py) перевіряє результат за завданням і diff, зібраним
+        кодом; знайшов доведені проблеми → координатор (stepreview.plan_fixes) роздає кроки-виправлення виконавцям →
+        критик перевіряє знову. Не більше critic.MAX_ROUNDS перевірок; далі — чесний звіт, що лишилось."""
+        from . import critic
+
+        def files() -> list[str]:
+            return list(dict.fromkeys(f for fl in touched_by_step.values() for f in fl))
+
+        last = None
+        for rnd in range(1, critic.MAX_ROUNDS + 1):
+            await self.ui.status(f"Критик перевіряє результат{f' (коло {rnd})' if rnd > 1 else ''}…")
+            await self.ui.say("🔍 Критик незалежно перевіряє результат" + (f" (коло {rnd})" if rnd > 1 else "")
+                              + ": бачить лише завдання й зміни, не звіти виконавців…")
+            v = await critic.review(self.ui, self.client, root=self.env.root, task=plan.task, files=files(),
+                                    since_ts=plan.created, mode=self.env.critic_run, extra_roots=self.env.extra_roots)
+            last = v
+            plan.facts["критик"] = v.brief()[:600]
+            await self.ui.say(v.report_md())
+            if v.ok or v.inconclusive or rnd == critic.MAX_ROUNDS:
+                break
+            fixes, comment = await asyncio.to_thread(
+                lambda: review.plan_fixes(render_for_planner(plan), v.for_coordinator(), self.client))
+            if comment:
+                await self.ui.say(f"💭 {comment}")
+            if not fixes:
+                break                                          # координатор вважає, що виправляти нічого
+            for text in fixes:
+                await self._exec_step(plan, plan.add_step("act", text), touched_by_step)
+                if self._stopped():
+                    return f"Критик: {last.brief()}; виправлення перервано."
+        if last is None:
+            return ""
+        if last.ok:
+            return f"Критик: перевірку пройдено ({(last.summary or 'ок')[:200]})."
+        if last.inconclusive:
+            return "Критик: вердикт не отримано — результат не перевірено незалежно."
+        await self.ui.say(f"⚠ Після {rnd} перевір{'ки' if rnd == 1 else 'ок'} критика лишились невирішені проблеми — "
+                          "перегляньте їх вище.")
+        return f"Критик: лишились проблеми — {last.brief()[:300]}"
 
     async def verify(self, plan, touched_by_step: dict) -> str:
         """Звірка після всіх кроків: (1) змінені .py компілюються; (2) LLM-перевірка узгодженості

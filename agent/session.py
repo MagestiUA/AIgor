@@ -29,6 +29,8 @@ class Session:
     permissions: dict = field(default_factory=lambda: dict(DEFAULT_PERMISSIONS))
     init_scan: bool = False
     plan_first: bool = False                              # завжди планувати наперед
+    multiagent: bool = False                              # мультиагентне кодування (незалежний критик; docs/uk/MULTIAGENT_PLAN.md)
+    critic_run: str = "ask"                               # запуск коду критиком: allow | ask | deny
     reference_files: list = field(default_factory=list)   # read-only джерела (абс. шляхи)
     extra_dirs: list = field(default_factory=list)        # додаткові теки проєкту (абс. шляхи, читання+запис)
     pending_plan: dict | None = None                    # план, що очікує виконання

@@ -65,7 +65,7 @@ class _Hooks(LoopHooks):
 class HeadlessUI:
     """PlanUI для запуску без інтерфейсу: події — у echo (типово print) і в self.events."""
 
-    def __init__(self, ctx, client, registry=None, stop_event=None, echo=print):
+    def __init__(self, ctx, client, registry=None, stop_event=None, echo=print, confirm_answer: bool = False):
         self.ctx, self.client = ctx, client
         self.registry = registry or default_registry()
         self.stop_event = stop_event
@@ -74,6 +74,8 @@ class HeadlessUI:
         self.events: list[tuple[str, str]] = []
         self.steps = 0
         self.tool_calls = 0
+        self.confirm_answer = confirm_answer     # що «відповідає користувач» на запит дозволу критика (без UI нікого спитати)
+        self.confirms: list[str] = []
 
     def _on_tool(self, name, args, result):
         self.tool_calls += 1
@@ -88,6 +90,14 @@ class HeadlessUI:
 
     async def save_pending(self, plan) -> None:
         self.pending = plan
+
+    def loop_hooks(self):
+        return _Hooks(self)
+
+    async def confirm(self, text: str) -> bool:
+        self.confirms.append(text)
+        self.echo(f"[дозвіл] {text.splitlines()[-1]} → {'так' if self.confirm_answer else 'ні'}")
+        return self.confirm_answer
 
     def take_live_notes(self) -> list[str]:
         return []

@@ -26,7 +26,7 @@ from agent.project import load_project_doc, scan_structure  # noqa: E402
 from agent.toolkit import ToolContext  # noqa: E402
 
 
-def run_one(root: Path, task: str, quiet: bool = False) -> dict:
+def run_one(root: Path, task: str, quiet: bool = False, multiagent: bool = False, critic_run: str = "deny") -> dict:
     client = CountingClient(backend.make_client())
     echo = (lambda *_: None) if quiet else print
     t0 = time.monotonic()
@@ -37,13 +37,14 @@ def run_one(root: Path, task: str, quiet: bool = False) -> dict:
     echo(f"▶ маршрут: {dec['action']} — {dec.get('reasoning', '')}")
     tctx = ToolContext(root=root, permissions={"edits": "auto", "shell": "smart"}, client=client,
                        confirm=lambda text: False, track_project=True)
-    ui = HeadlessUI(tctx, client, echo=echo)
+    ui = HeadlessUI(tctx, client, echo=echo, confirm_answer=False)       # без UI «запитувати» = відмова
     if dec["action"] == "plan" and dec["state"] and dec["state"].steps:
         plan = dec["state"]
-        result = asyncio.run(PlanRunner(ui, client, PlanEnv(root=str(root))).execute(plan))
+        env = PlanEnv(root=str(root), multiagent=multiagent, critic_run=critic_run)
+        result = asyncio.run(PlanRunner(ui, client, env).execute(plan))
         out.update(steps=[(s.id, s.status, s.description[:80]) for s in plan.steps],
                    done=all(s.status == "done" for s in plan.steps), pending=ui.pending is not None,
-                   result=result[-600:])
+                   result=result[-600:], critic=plan.facts.get("критик", ""), critic_confirms=len(ui.confirms))
     elif dec["action"] == "shell":
         run = asyncio.run(ui.run_step(task, title=task[:60], context=f"Project root: {root}"))
         out.update(final=run.final[-600:], done=bool(run.log))
@@ -60,10 +61,13 @@ def main() -> int:
     ap.add_argument("--root", required=True)
     ap.add_argument("--tasks", help="файл із задачами, по одній у рядку")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--multiagent", action="store_true", help="мультиагентний режим: незалежний критик після плану")
+    ap.add_argument("--critic-run", choices=("allow", "ask", "deny"), default="deny",
+                    help="запуск коду критиком (без UI «ask» = відмова на кожну нову команду)")
     a = ap.parse_args()
     root = Path(a.root).resolve()
     tasks = [t.strip() for t in Path(a.tasks).read_text(encoding="utf-8").splitlines() if t.strip()] if a.tasks else [a.task]
-    results = [run_one(root, t, a.quiet) for t in tasks if t]
+    results = [run_one(root, t, a.quiet, a.multiagent, a.critic_run) for t in tasks if t]
     print(json.dumps(results, ensure_ascii=False, indent=2))
     return 0 if all(r.get("done", r["route"] in ("answer", "clarify", "choose")) for r in results) else 1
 

@@ -50,6 +50,13 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   shell permission is `smart` (dangerous commands need confirmation), `ask`, `auto`, `allowlist` or `off`.
   You can comment while a plan is running: the executor sees your comment between actions, and the planner sees it
   after the step. A failed step pauses the plan, and "Run" resumes from that step.
+- **Multi-agent mode (experimental, off by default, per chat):** after the plan an **independent critic** checks the
+  result. It sees only the task and a diff collected by code from file backups, never the executors' reports. It reads
+  the code and, if allowed, runs cheap checks (tests, imports, the check command from `AGENT.md`). Running code is a
+  separate setting: `ask` (default; approved commands are remembered per project), `allow` (dangerous commands still
+  ask) or `deny`. A problem counts only with evidence (command output or `file:line` with quoted code). Proven
+  problems go to the coordinator, which adds fix steps for the executors, then the critic checks again (at most 3
+  rounds; after that you get an honest list of what is left).
 - **Chat mode:** a thinking model with web search and read tools; topics persist across chats.
 - **Attachments and images:** files are stored on disk and read by name. Small ones are inlined; large ones are read
   in chunks with a digest.
@@ -100,6 +107,7 @@ $env:PYTHONIOENCODING="utf-8"; .venv\Scripts\python tests\run_all.py -j 4
 agent/           the agent core (no UI)
   steploop.py      the single "model → tools" loop (hooks for UI / headless / sub-agent)
   plan_runner.py   plan execution: steps, planner review, verification, summary
+  critic.py        independent critic (multi-agent mode): diff from backups, run permission, verdict with evidence
   planner.py       routing + planning in one structured call
   toolkit.py       tool registry (search, read_file, replace_in_file, edit_file, run_shell, …)
   convo.py         lazy conversation summary + verbatim tail

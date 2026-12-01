@@ -65,6 +65,25 @@ def backup_file(path: str | Path) -> str | None:
     return str(bak)
 
 
+def first_backup_since(path: str | Path, since_ns: int) -> Path | None:
+    """Найраніший бекап файлу, зроблений не раніше since_ns — тобто стан файлу ДО першої правки Ігоря після цього
+    моменту (кожен запис іде через backup_file). None — бекапу нема (файл після since_ns не перезаписувався або
+    створений з нуля). Для diff змін плану (критик)."""
+    import glob as _glob
+    import hashlib
+    p = Path(path)
+    d = BACKUP_ROOT / hashlib.sha1(str(p.resolve().parent).encode("utf-8")).hexdigest()[:8]
+    best: tuple[int, Path] | None = None
+    for b in d.glob(f"{_glob.escape(p.name)}.bak.*"):
+        try:
+            ns = int(b.name.rsplit(".", 1)[1])
+        except ValueError:
+            continue
+        if ns >= since_ns and (best is None or ns < best[0]):
+            best = (ns, b)
+    return best[1] if best else None
+
+
 # ── Збереження стилю файлу при перезаписі ────────────────────────────────────
 # Живий кейс (Cerberus3): агент переписав Cerberus.py повністю, і всі 1023 рядки з
 # відступом-табом стали пробілами — diff на 2000 рядків замість реальних ~640.

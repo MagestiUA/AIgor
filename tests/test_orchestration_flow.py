@@ -68,13 +68,13 @@ def make_plan(n=3, statuses=None):
     return plan
 
 
-def run(ui, plan, verdicts=None, client=None, autonomous=False):
+def run(ui, plan, verdicts=None, client=None, autonomous=False, multiagent=False):
     """Запустити реальний PlanRunner.execute із підміненою звіркою (check_consistency)."""
     seq = iter(verdicts or [{"ok": True}])
     real = PR.check_consistency
     PR.check_consistency = lambda p, c: next(seq, {"ok": True})
     try:
-        env = PR.PlanEnv(root=str(ui.root), autonomous=autonomous)
+        env = PR.PlanEnv(root=str(ui.root), autonomous=autonomous, multiagent=multiagent, critic_run="deny")
         return asyncio.run(PR.PlanRunner(ui, client, env).execute(plan))
     finally:
         PR.check_consistency = real
@@ -330,8 +330,88 @@ def _main() -> None:
                                   {"action": "done", "comment": "Так, задачу виконано."}]))   # після кроку 1
     assert ui.cp_dec.action == "continue" and len(ui.run_log) == 1 and not ui.has_pending, (ui.cp_dec, ui.run_log)
     assert [s.status for s in plan.steps] == ["done", "done"] and plan.steps[1].result.startswith("⏭")
+
+    _multiagent(root, ok_script)
     print("OK: orchestration_flow — PlanRunner: результати між кроками, зупинка/відновлення, звірка й обмежені повтори, "
-          "перегляд планувальником, коментарі по ходу, примітки, стоп")
+          "перегляд планувальником, коментарі по ходу, примітки, стоп, мультиагентний цикл критика")
+
+
+def _multiagent(root, ok_script):
+    """20–24) Мультиагентний режим: замість звірки — незалежний критик; доведені проблеми → координатор → кроки-
+    виправлення → критик знову (не більше critic.MAX_ROUNDS). Сам критик тут підмінений (його тест — test_critic.py)."""
+    from agent import critic
+
+    bad = critic.Verdict(ok=False, summary="add віднімає", problems=[
+        {"severity": "critical", "where": "mod1.py:1", "problem": "x має бути 2", "evidence": "x = 1", "fix": "x = 2"}])
+    good = critic.Verdict(ok=True, summary="усе працює", checks=["запустив тести"])
+
+    def patched(verdicts, fixes):
+        calls, fix_calls = [], []
+        seq = iter(verdicts)
+
+        async def fake_review(ui, client, **kw):
+            calls.append(kw)
+            return next(seq)
+
+        def fake_fixes(plan_text, report, client):
+            fix_calls.append(report)
+            return (list(fixes.pop(0)) if fixes else []), "Виправимо mod1."
+        return calls, fix_calls, fake_review, fake_fixes
+
+    real = critic.review, review.plan_fixes, PR.PlanRunner.verify
+
+    async def no_verify(self, plan, touched):
+        raise AssertionError("у мультиагентному режимі звірка verify не викликається")
+
+    def go(verdicts, fixes, multiagent=True, n=2):
+        calls, fix_calls, fr, ff = patched(verdicts, fixes)
+        critic.review, review.plan_fixes = fr, ff
+        if multiagent:
+            PR.PlanRunner.verify = no_verify
+        try:
+            ui, plan = FakeUI(root, ok_script), make_plan(n)
+            out = run(ui, plan, multiagent=multiagent)
+        finally:
+            critic.review, review.plan_fixes, PR.PlanRunner.verify = real
+        return ui, plan, out, calls, fix_calls
+
+    # 20) критик каже «ок» з першого кола: жодних виправлень; звіт критика і «Готово»; критик бачить завдання,
+    #     змінені файли й момент старту плану (diff рахується від нього), режим запуску — з налаштувань
+    ui, plan, out, calls, fix_calls = go([good], [])
+    assert len(calls) == 1 and not fix_calls and len(ui.run_log) == 2, (calls, ui.run_log)
+    assert calls[0]["task"] == "додати експорт" and calls[0]["files"] == ["mod1.py", "mod2.py"]
+    assert calls[0]["since_ts"] == plan.created and calls[0]["mode"] == "deny"
+    assert any(n.startswith("🧪 **Критик: перевірку пройдено") for n in ui.notes) and ui.notes[-1] == "Готово ✓", ui.notes
+    assert "Критик: перевірку пройдено (усе працює)" in out and plan.facts["критик"].startswith("ок")
+
+    # 21) критик знайшов доведену проблему → координатор дає крок-виправлення → виконавець → критик знову → ок
+    ui, plan, out, calls, fix_calls = go([bad, good], [["У mod1.py постав x = 2"]])
+    assert len(calls) == 2 and len(fix_calls) == 1 and "x має бути 2" in fix_calls[0], fix_calls
+    assert ui.run_log[-1][1] == "У mod1.py постав x = 2" and len(plan.steps) == 3 and plan.steps[2].status == "done"
+    assert calls[1]["files"] == ["mod1.py", "mod2.py", "mod3.py"]      # друге коло бачить і файл виправлення
+    assert any("(коло 2)" in n for n in ui.notes) and any(n == "💭 Виправимо mod1." for n in ui.notes)
+    assert "Критик: перевірку пройдено" in out and not any(n.startswith("⚠ Після") for n in ui.notes)
+
+    # 22) проблема не зникає: не більше MAX_ROUNDS перевірок (виправлень — на одне менше), далі чесне попередження
+    ui, plan, out, calls, fix_calls = go([bad] * 5, [["спроба 1"], ["спроба 2"], ["спроба 3"]])
+    assert len(calls) == critic.MAX_ROUNDS and len(fix_calls) == critic.MAX_ROUNDS - 1, (len(calls), len(fix_calls))
+    assert [t for _, t in ui.run_log][2:] == ["спроба 1", "спроба 2"]
+    assert any(n.startswith(f"⚠ Після {critic.MAX_ROUNDS} перевірок критика") for n in ui.notes)
+    assert "Критик: лишились проблеми" in out and ui.notes[-1] == "Готово ✓"
+
+    # 23) критик не дав вердикту → без кола виправлень (не «лікуємо» вигадане), чесно кажемо «не перевірено»
+    ui, plan, out, calls, fix_calls = go([critic.Verdict(ok=False, inconclusive=True)], [["не має запуститись"]])
+    assert len(calls) == 1 and not fix_calls and len(ui.run_log) == 2
+    assert "вердикт не отримано" in out
+
+    # 23б) координатор вважає, що виправляти нічого (порожній список) → зупиняємось після першого кола
+    ui, plan, out, calls, fix_calls = go([bad, good], [[]])
+    assert len(calls) == 1 and len(fix_calls) == 1 and len(ui.run_log) == 2
+    assert any(n.startswith("⚠ Після 1 перевірки критика") for n in ui.notes) and "лишились проблеми" in out
+
+    # 24) режим вимкнено (типово) — критика нема, працює звичайна звірка
+    ui, plan, out, calls, fix_calls = go([good], [], multiagent=False)
+    assert not calls and "Звірка: ок" in out and not any(n.startswith("🧪") for n in ui.notes)
 
 
 if __name__ == "__main__":

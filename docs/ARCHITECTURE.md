@@ -32,6 +32,16 @@ message
    resumes from that step.
 5. After the last step: a syntax check of changed `.py` files and an LLM consistency review, redoing at most one step
    per round for 2 rounds. Then a **final summary** of what was actually done.
+6. **Multi-agent mode** (per-chat switch, off by default) replaces step 5's review with an **independent critic**
+   (`agent/critic.py`). The critic's context is only the user's task plus a unified diff that *code* builds from the
+   earliest file backup made after the plan started (`tools.first_backup_since`); it never sees executor reports.
+   It runs on the same loop core with a reduced registry (`read_file`, `search`, `list_dir`, plus `run_shell` unless
+   running is denied) and `GatedHooks`, which put a run-permission gate (`allow` / `ask` / `deny`) in front of every
+   tool call. Approved and successful commands are stored per project (`projects/<key>/experts/critic.json`). The
+   verdict comes from a JSON-schema call; problems without evidence are dropped, and syntax errors found by code are
+   always critical. A failing verdict goes to the coordinator (`stepreview.plan_fixes`), which adds up to 4 fix steps.
+   Then the critic checks again, for at most `critic.MAX_ROUNDS` = 3 checks. An unparseable verdict is reported as
+   "not verified" and starts no fix loop.
 
 You can type while a plan is running. The executor sees the comment before its next model call, and the planner sees
 it at the next review.
