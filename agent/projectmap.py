@@ -206,6 +206,22 @@ def mark_read(root: str | Path, rel: str) -> None:
     _CACHE.clear()
 
 
+def fingerprints(root: str | Path, rels) -> dict[str, str | None]:
+    """Поточні відбитки вмісту файлів (None — файлу нема). Для пам'яті експертів: висновок прив'язується до відбитків
+    файлів, про які він, і стає «⚠ застарілим», щойно хоч один із них змінився."""
+    root = Path(root)
+    m = load(root)
+    m.setdefault("files", {})
+    before = {r: m["files"].get(r) for r in rels}
+    out = {}
+    for rel in rels:
+        e = _entry_for(root, rel, m)
+        out[rel] = e["fp"] if e else None
+    if any(m["files"].get(r) is not before[r] for r in rels if r in m["files"]):
+        save(root, m)
+    return out
+
+
 def refresh_file(root: str | Path, rel: str) -> None:
     """Файл змінила сама модель: оновлюємо запис і вважаємо його «щойно прочитаним»."""
     mark_read(root, rel)

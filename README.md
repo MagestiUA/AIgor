@@ -50,7 +50,10 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   shell permission is `smart` (dangerous commands need confirmation), `ask`, `auto`, `allowlist` or `off`.
   You can comment while a plan is running: the executor sees your comment between actions, and the planner sees it
   after the step. A failed step pauses the plan, and "Run" resumes from that step.
-- **Multi-agent mode (experimental, off by default, per chat):** after the plan an **independent critic** checks the
+- **Multi-agent mode (experimental, off by default, per chat):** before each step that changes code, a **researcher**
+  with its own per-project memory (findings tied to file fingerprints, so outdated ones are flagged) writes a brief
+  for the executor: which files and places to change, and what to keep working. The executor starts from the brief
+  instead of exploring. After the plan an **independent critic** checks the
   result. It sees only the task and a diff collected by code from file backups, never the executors' reports. It reads
   the code and, if allowed, runs cheap checks (tests, imports, the check command from `AGENT.md`). Running code is a
   separate setting: `ask` (default; approved commands are remembered per project), `allow` (dangerous commands still
@@ -108,6 +111,8 @@ agent/           the agent core (no UI)
   steploop.py      the single "model → tools" loop (hooks for UI / headless / sub-agent)
   plan_runner.py   plan execution: steps, planner review, verification, summary
   critic.py        independent critic (multi-agent mode): diff from backups, run permission, verdict with evidence
+  researcher.py    researcher with per-project memory (multi-agent mode): brief for the executor before a change step
+  experts.py       shared bits of the experts: per-project memory files, loop hooks with an optional tool gate
   planner.py       routing + planning in one structured call
   toolkit.py       tool registry (search, read_file, replace_in_file, edit_file, run_shell, …)
   convo.py         lazy conversation summary + verbatim tail

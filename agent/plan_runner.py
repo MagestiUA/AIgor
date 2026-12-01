@@ -40,7 +40,7 @@ class PlanUI(Protocol):
     async def save_pending(self, plan) -> None: ...
     def take_live_notes(self) -> list[str]: ...
     async def run_step(self, step_text: str, *, title: str, context: str, checkpoint=None) -> StepRun: ...
-    # лише для мультиагентного режиму (критик): хуки циклу для відображення дій і діалог дозволу на запуск
+    # лише для мультиагентного режиму (критик, дослідник): хуки циклу для відображення дій і діалог дозволу на запуск
     def loop_hooks(self): ...
     async def confirm(self, text: str) -> bool: ...
 
@@ -102,6 +102,7 @@ def _note_facts(plan, notes: list[str]) -> None:
 class PlanRunner:
     def __init__(self, ui: PlanUI, client, env: PlanEnv):
         self.ui, self.client, self.env = ui, client, env
+        self._briefs: dict[tuple, str] = {}                   # мультиагентний режим: бриф дослідника на (крок, опис)
 
     def _stopped(self) -> bool:
         ev = getattr(self.ui, "stop_event", None)
@@ -163,8 +164,9 @@ class PlanRunner:
                     _h["dec"] = dec
                 return dec
 
+            brief = await self._brief(plan, step) if self.env.multiagent else ""
             run = await self.ui.run_step(step.description, title=step.description[:60],
-                                         context=step_context(self.env, plan, step),
+                                         context=step_context(self.env, plan, step) + brief,
                                          checkpoint=checkpoint if len(plan.steps) > 1 else None)
             final = run.final
             ok = bool(run.log) and not is_incomplete(final)
@@ -234,6 +236,29 @@ class PlanRunner:
             await self.ui.say("**Підсумок виконання**\n\n" + report, "answer")
         await self.ui.say("⛔ Зупинено — решту можна продовжити кнопкою «Виконати»" if stopped else "Готово ✓")
         return render_for_planner(plan) + (f"\n{verify_note}" if verify_note else "")
+
+    async def _brief(self, plan, step) -> str:
+        """Мультиагентний режим: дослідник (agent/researcher.py) зі своєю пам'яттю проєкту складає бриф для кроку зі
+        змінами — виконавець починає з указаних місць, а не з розвідки. Повтор того самого кроку бере готовий бриф;
+        крок, переписаний планувальником, — новий. Збій дослідника = крок без брифу, як раніше."""
+        from . import researcher
+        if not researcher.wants_brief(step.description) or self._stopped():
+            return ""
+        key = (step.id, step.description)
+        if key not in self._briefs:
+            await self.ui.status(f"Дослідник готує бриф для кроку #{step.id}…")
+            try:
+                b = await researcher.brief(self.ui, self.client, root=self.env.root, task=plan.task,
+                                           plan_text=render_for_planner(plan), step_text=step.description,
+                                           extra_roots=self.env.extra_roots)
+            except Exception as e:                              # noqa: BLE001 — дослідник не критичний
+                from . import logs
+                logs.get("agent").warning("бриф дослідника для кроку #%s не вдався: %s", step.id, e)
+                b = None
+            self._briefs[key] = b.executor_block() if b else ""
+            if b and not b.empty():
+                await self.ui.say(b.chat_md(step.id))
+        return self._briefs[key]
 
     async def _exec_step(self, plan, step, touched_by_step: dict) -> tuple[bool, str]:
         """Виконати ОДИН крок (без перегляду планувальником) — для кроків-виправлень після критика."""

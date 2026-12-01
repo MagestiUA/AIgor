@@ -413,6 +413,47 @@ def _multiagent(root, ok_script):
     ui, plan, out, calls, fix_calls = go([good], [], multiagent=False)
     assert not calls and "Звірка: ок" in out and not any(n.startswith("🧪") for n in ui.notes)
 
+    # 25) дослідник: перед кроком зі змінами — бриф у контексті виконавця (і коротко в чаті); дослідницький крок і
+    #     «запусти тести» — без брифу; збій дослідника не ламає крок; повтор того самого кроку бере готовий бриф;
+    #     режим вимкнено — дослідника нема
+    from agent import researcher
+    asked = []
+
+    async def fake_brief(ui, client, *, root, task, plan_text, step_text, extra_roots=()):
+        asked.append(step_text)
+        if "зламаний" in step_text:
+            raise RuntimeError("збій моделі дослідника")
+        return researcher.Brief(targets=[{"path": "mod1.py", "where": "рядок 1", "what": f"для «{step_text}»"}],
+                                reads=2)
+
+    async def good_review(ui, client, **kw):
+        return good
+
+    real_b, real_r = researcher.brief, critic.review
+    researcher.brief, critic.review = fake_brief, good_review
+    try:
+        plan = TaskState(task="експорт")
+        for text in ("Додай експорт у mod1.py", "Знайди, де читається конфіг", "Запусти тести",
+                     "Онови зламаний модуль"):
+            plan.add_step("act", text)
+        ui = FakeUI(root, ok_script)
+        run(ui, plan, multiagent=True)
+        assert asked == ["Додай експорт у mod1.py", "Онови зламаний модуль"], asked
+        assert len(ui.run_log) == 4 and all(st.status == "done" for st in plan.steps)     # збій брифу — крок іде далі
+        assert "БРИФ ДОСЛІДНИКА" in ui.step_contexts[0] and "- mod1.py — рядок 1: для «Додай експорт" in ui.step_contexts[0]
+        assert not any("БРИФ ДОСЛІДНИКА" in c for c in ui.step_contexts[1:])
+        assert any(n.startswith("🔎 **Дослідник: бриф для кроку #1** (дій читання: 2)") for n in ui.notes), ui.notes
+        # той самий крок удруге (повтор після невдачі) — бриф із кешу, дослідник не працює вдруге
+        runner = PR.PlanRunner(FakeUI(root, ok_script), None, PR.PlanEnv(root=str(root), multiagent=True))
+        step = plan.steps[0]
+        first = asyncio.run(runner._brief(plan, step))
+        assert asyncio.run(runner._brief(plan, step)) == first and asked.count(step.description) == 2
+        asked.clear()
+        run(FakeUI(root, ok_script), make_plan(2))                                       # режим вимкнено
+        assert asked == []
+    finally:
+        researcher.brief, critic.review = real_b, real_r
+
 
 if __name__ == "__main__":
     main()

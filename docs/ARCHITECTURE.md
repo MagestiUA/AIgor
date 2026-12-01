@@ -36,12 +36,20 @@ message
    (`agent/critic.py`). The critic's context is only the user's task plus a unified diff that *code* builds from the
    earliest file backup made after the plan started (`tools.first_backup_since`); it never sees executor reports.
    It runs on the same loop core with a reduced registry (`read_file`, `search`, `list_dir`, plus `run_shell` unless
-   running is denied) and `GatedHooks`, which put a run-permission gate (`allow` / `ask` / `deny`) in front of every
-   tool call. Approved and successful commands are stored per project (`projects/<key>/experts/critic.json`). The
+   running is denied) and `experts.ExpertHooks`, which put a run-permission gate (`allow` / `ask` / `deny`) in front of
+   every tool call. Approved and successful commands are stored per project (`projects/<key>/experts/critic.json`). The
    verdict comes from a JSON-schema call; problems without evidence are dropped, and syntax errors found by code are
    always critical. A failing verdict goes to the coordinator (`stepreview.plan_fixes`), which adds up to 4 fix steps.
    Then the critic checks again, for at most `critic.MAX_ROUNDS` = 3 checks. An unparseable verdict is reported as
    "not verified" and starts no fix loop.
+7. In the same mode, before each step that changes code (`researcher.wants_brief`: not a pure research step, not
+   just "run the tests"), a **researcher** (`agent/researcher.py`) prepares a brief. It gets the project map, the task,
+   the plan, the step and its relevant findings from per-project memory (`projects/<key>/experts/researcher.json`).
+   Each finding is tied to the fingerprints of the files it is about (`projectmap.fingerprints`), so it shows as ✓
+   while those files are unchanged and as ⚠ changed/deleted afterwards. The researcher reads (`search`, `read_file`,
+   `list_dir`; at most 10 actions), then a JSON-schema call returns targets (path, where, what), notes, and new
+   durable findings to remember. The brief is appended to the end of the executor's step context (the variable tail,
+   so the prefix cache is unaffected). A failed researcher means the step simply runs without a brief.
 
 You can type while a plan is running. The executor sees the comment before its next model call, and the planner sees
 it at the next review.

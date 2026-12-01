@@ -19,12 +19,13 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import activity, config, logs, projectmap
+from . import activity, config, logs
 from . import tools as T
+from .experts import ExpertHooks, memory_file
 from .orchestration import syntax_report
 from .project import load_project_doc
 from .shell_guard import classify, is_read_command
-from .steploop import LoopConfig, LoopHooks, run_loop
+from .steploop import LoopConfig, run_loop
 from .toolkit import ToolContext, default_registry
 
 RUN_MODES = ("allow", "ask", "deny")       # запуск коду критиком: дозволити / запитувати / заборонити
@@ -89,7 +90,7 @@ DENY_TEXT = ("запуск команд критику заборонено на
 
 # ── Пам'ять критика на рівні проєкту: які команди перевірки користувач схвалив і які спрацювали ──────────────────
 def _mem_file(root) -> Path:
-    return projectmap.STORE_DIR / projectmap.project_key(root) / "experts" / "critic.json"
+    return memory_file(root, "critic")
 
 
 def load_memory(root) -> dict:
@@ -167,51 +168,6 @@ def make_gate(mode: str, root, confirm):
         return (f"користувач не дозволив виконати: {cmd}. Перевір інакше (читанням коду) і вкажи у вердикті, що цю "
                 "перевірку не виконано.")
     return gate
-
-
-class GatedHooks(LoopHooks):
-    """Хуки середовища (UI: картки активності; без UI: журнал) + дозвіл на запуск перед кожним тулом. Коментарі
-    користувача по ходу критику не віддаємо — вони для координатора; проміжних перевірок планувальника теж нема."""
-
-    def __init__(self, base: LoopHooks, gate):
-        super().__init__(stop_event=getattr(base, "stop_event", None))
-        self.base, self.gate = base, gate
-
-    def should_stop(self) -> bool:
-        return self.base.should_stop()
-
-    async def run(self, fn, *args):
-        return await self.base.run(fn, *args)
-
-    async def dispatch(self, registry, name, args, ctx):
-        refusal = await self.gate(name, args)
-        if refusal:
-            return refusal
-        return await self.base.dispatch(registry, name, args, ctx)
-
-    async def call_llm(self, client, messages, tools, profile):
-        return await self.base.call_llm(client, messages, tools, profile)
-
-    def live_messages(self) -> list[str]:
-        return []
-
-    async def before_llm(self, messages):
-        return await self.base.before_llm(messages)
-
-    async def after_llm(self, token, stats, n_calls):
-        await self.base.after_llm(token, stats, n_calls)
-
-    async def after_tool(self, name, args, result):
-        await self.base.after_tool(name, args, result)
-
-    async def guard_warning(self, reason):
-        await self.base.guard_warning(reason)
-
-    async def summarize(self, messages, client, window):
-        return await self.base.summarize(messages, client, window)
-
-    async def checkpoint(self, actions):
-        return None
 
 
 # ── Вердикт ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -326,7 +282,7 @@ async def review(ui, client, *, root, task: str, files: list[str], since_ts: flo
     names = list(CRITIC_TOOLS) + ([] if mode == "deny" else ["run_shell"])
     ctx = ToolContext(root=Path(root), permissions={"edits": "off", "shell": "auto"}, client=client,
                       extra_roots=[Path(x) for x in extra_roots])
-    hooks = GatedHooks(ui.loop_hooks(), make_gate(mode, root, ui.confirm))
+    hooks = ExpertHooks(ui.loop_hooks(), make_gate(mode, root, ui.confirm))
     cfg = LoopConfig(max_iters=MAX_ITERS, nudge=False, summarize=False, finalize_on_stuck=True, finalize_text=FINALIZE)
     res = await run_loop(messages, registry=default_registry().subset(names), ctx=ctx, client=client, hooks=hooks, cfg=cfg)
     ran = []
