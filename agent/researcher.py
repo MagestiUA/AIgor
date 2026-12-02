@@ -28,7 +28,7 @@ from .steploop import LoopConfig, run_loop
 from .toolkit import ToolContext, default_registry
 
 TOOLS = ("read_file", "search", "list_dir")
-MAX_ITERS = 10                 # дій дослідника на один бриф (далі — висновок зі зібраного)
+MAX_ITERS = 6                  # ходів дослідника на один бриф (у ході — кілька читань; далі — висновок зі зібраного)
 MEM_MAX = 80                   # висновків на проєкт (витісняються ті, що найдовше не знадобились)
 MEM_PICK = 8                   # скільки релевантних висновків показуємо дослідникові
 MEM_CHARS = 3000
@@ -41,10 +41,14 @@ SYSTEM = (
     "Use your project memory (below) first: findings marked ✓ are about files that have NOT changed since - trust them "
     "and read only the exact lines you need; ⚠ means the file changed since - re-check before relying on it. "
     "Be quick: a few targeted reads, not the whole project. Only this step matters, not the whole plan. "
+    "Every turn costs time, so when you know several files or places to read, call the tools for ALL of them in ONE "
+    "turn (several tool calls in a single reply), not one file per turn. "
     "When you know enough, write your findings briefly WITHOUT tool calls; the brief will be requested as JSON after. "
     "Never paste long values (keys, tokens, base64, big data) - give the file and the place instead. "
     "Answer in the user's language."
 )
+MAP_HEADER = ("Карта проєкту (автоматично складена; ○ ще не читав · ✓ читав, без змін · ⚠ змінено після читання). "
+              "Це підказка, не істина: потрібні місця перевіряй читанням.")
 FINALIZE = ("Досить читати. Коротко підсумуй для виконавця: які файли й місця (функції, рядки) стосуються кроку, що "
             "саме там змінити, які обмеження. Не викликай інструменти.")
 BRIEF_ASK = (
@@ -78,6 +82,10 @@ BRIEF_SCHEMA = {
 # крок, що лише запускає/перевіряє (тести, команда) — брифу не треба; але «перевір і виправ…» — треба
 _RUN_ONLY = re.compile(r"^\s*(запусти\w*|виконай\s+команд\w*|перевір\w*|протестуй\w*|прожени\w*|run|execute|test|check|"
                        r"verify)\b", re.I)
+# крок «прочитай / вивчи …» — це вже розвідка (план координатора: спершу прочитати, потім правити); бриф для нього —
+# зайві виклики моделі навіть якщо в меті кроку є дієслово зміни («прочитати X, щоб додати Y»)
+_READ_STEP = re.compile(r"^\s*(прочита\w*|переглян\w*|вивч\w*|ознайом\w*|подивись|подивитис\w*|read|review|inspect|"
+                        r"look|study)\b", re.I)
 _EDIT = re.compile(r"\b(виправ\w*|змін\w*|дода\w*|створ\w*|напиш\w*|видал\w*|замін\w+|реаліз\w*|онов\w*|перейменуй\w*|"
                    r"перепиш\w*|встав\w*|прибер\w*|прибра\w*|рефактор\w*|fix|edit|change|create|write|implement|add|"
                    r"remove|delete|rename|refactor|update)\b", re.I)
@@ -85,9 +93,9 @@ _EDIT = re.compile(r"\b(виправ\w*|змін\w*|дода\w*|створ\w*|н
 
 def wants_brief(step_text: str) -> bool:
     """Бриф — для кроків, що змінюють код. Суто дослідницькі кроки й так ідуть субагенту (agent_loop.research_report),
-    а кроки «запусти тести» розвідки не потребують."""
+    кроки «прочитай/вивчи …» самі є розвідкою, а кроки «запусти тести» розвідки не потребують."""
     t = step_text or ""
-    if is_research_step(t):
+    if is_research_step(t) or _READ_STEP.match(t):
         return False
     return not _RUN_ONLY.match(t) or bool(_EDIT.search(t))
 
@@ -295,6 +303,8 @@ async def brief(ui, client, *, root, task: str, plan_text: str, step_text: str, 
     pmap = await asyncio.to_thread(projectmap.context_block, root)
     if not pmap:
         return None                                               # порожній проєкт — розвідувати нічого
+    # шапка карти радить project_note — у дослідника такого тула нема (живий прогін: марний виклик на кожен бриф)
+    pmap = pmap.replace(projectmap.HEADER, MAP_HEADER)
     mem = await asyncio.to_thread(relevant, root, f"{task}\n{step_text}")
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": build_prompt(task, plan_text, step_text, pmap, render_memory(mem))}]

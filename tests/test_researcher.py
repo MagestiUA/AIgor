@@ -50,6 +50,9 @@ def _main(tmp: Path) -> None:
     assert not R.wants_brief("Запусти тести python test_calc.py")
     assert not R.wants_brief("Перевір, що тести проходять")
     assert not R.wants_brief("Знайди, де визначено функцію parse")             # дослідницький — субагенту
+    # крок читання (живий прогін на H100: план починався з «Прочитати …, щоб …додати») — сам є розвідкою
+    assert not R.wants_brief("Прочитати inventory/storage.py, inventory/cli.py, щоб зрозуміти, як додати remove")
+    assert not R.wants_brief("Переглянь tests/test_storage.py")
 
     root = tmp / "proj"
     root.mkdir()
@@ -112,6 +115,7 @@ def _main(tmp: Path) -> None:
     prompt = model.seen[0]["messages"][1]["content"]
     assert "Карта проєкту" in prompt and "Додай ділення" in prompt and "КРОК, для якого потрібен бриф" in prompt
     assert "Твоя пам'ять" not in prompt                                         # перша задача — пам'яті ще нема
+    assert "project_note" not in prompt                                         # тула нема — і порад про нього нема
     assert model.seen[-1]["fmt"] == R.BRIEF_SCHEMA
     blk = b.executor_block()
     assert "БРИФ ДОСЛІДНИКА" in blk and "- calc.py — після def add, рядок 3: додати def div" in blk

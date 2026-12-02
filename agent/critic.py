@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import platform
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,9 +44,13 @@ SYSTEM = (
     "asked, (3) does not break existing behaviour or obviously introduce errors. "
     "Work from evidence: read the changed code and the code that calls it (search, read_file); if running commands is "
     "allowed, run CHEAP checks - existing tests for the touched code, importing the changed module, a check command "
-    "from the project docs - and read their output. Never edit files. Do NOT run commands with real side effects "
+    "from the project docs - and read their output. Every turn costs time: when you know several files to read or "
+    "independent checks to run, call the tools for all of them in ONE turn (several tool calls in a single reply). "
+    "Never edit files. Do NOT run commands with real side effects "
     "(sending messages, payments, account registration, writing to databases, controlling devices or phones) unless "
-    "the project docs name them as the way to check. "
+    "the project docs name them as the way to check. If a check must write files (a test database, output), put them "
+    "in a fresh temporary directory (e.g. Python's tempfile) - never into the project's own data or a fixed path like "
+    "/tmp - and do not leave them behind. "
     "Report only problems you can PROVE: a command and its output, or file:line with the quoted code and why it is "
     "wrong. No style preferences, no hypothetical issues. When done, write your findings briefly WITHOUT tool calls; "
     "the verdict will be requested as JSON afterwards. Answer in the user's language."
@@ -251,7 +256,8 @@ def build_prompt(task: str, files: list[str], diff: str, syntax_bad: list, mode:
     syn = ("синтаксис змінених .py — ПОМИЛКИ: " + "; ".join(f"{p}: {e}" for p, e in syntax_bad)) if syntax_bad else \
         "синтаксис змінених .py — ок (компілюються)"
     known = list(dict.fromkeys(memory.get("approved", []) + memory.get("worked", [])))
-    parts = [f"Завдання користувача:\n{task}", f"Політика запуску: {POLICY.get(mode, POLICY['ask'])}"]
+    parts = [f"Завдання користувача:\n{task}", f"Політика запуску: {POLICY.get(mode, POLICY['ask'])}",
+             f"ОС: {platform.system()} (команди пиши для неї; тимчасові файли — через tempfile, а не /tmp)"]
     if doc:
         parts.append("Опис проєкту (AGENT.md; може містити, як його перевіряти):\n" + doc[:4000])
     if known and mode != "deny":
