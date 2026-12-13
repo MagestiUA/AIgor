@@ -17,7 +17,7 @@ BUILD_PY = Path(r"F:\Python_Local\TestProjects\code-agents-tests\igor-build\venv
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import publish_release as pr  # noqa: E402
 
-TRAILER = "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 
 def run(*cmd: str) -> None:
