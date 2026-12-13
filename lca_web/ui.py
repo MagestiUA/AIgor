@@ -249,7 +249,7 @@ def llm_connection_section() -> rx.Component:
     ctx_field = field("Вікно (токени)", rx.input(
         value=State.llm_context, on_change=State.set_llm_context, class_name="flex-1",
         placeholder=rx.match(State.llm_backend, ("openai", "пусто = 262144 (вікно сервера)"),
-                             ("strata", "пусто = 262144"), "пусто = за замовчуванням (65536)")))
+                             ("strata", "пусто = 327680 (вікно Strata)"), "пусто = за замовчуванням (65536)")))
     local = rx.vstack(
         field("Модель", rx.input(value=State.llm_model, on_change=State.set_llm_model, class_name="flex-1",
                                  placeholder="пусто = Qwen3.8-27B (UD-Q3_K_XL)")),

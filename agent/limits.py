@@ -87,7 +87,7 @@ def get(settings: dict | None = None) -> Limits:
     if b != "openai":
         from . import config
         # локальний режим: ті самі «серверні» правила, але бюджети (ліміти перед стисненням тощо) під обране вікно;
-        # типове вікно — своє для кожного рушія (Ollama на 16 ГБ — 64k, Strata з Qwen4 — 256k)
+        # типове вікно — своє для кожного рушія (Ollama на 16 ГБ — 64k, Strata з Qwen4 — 320k)
         lim = scaled(REMOTE, win if win >= 2048 else (config.STRATA_CTX if b == "strata" else config.LOCAL_CTX))
     else:
         lim = scaled(REMOTE, win) if 2048 <= win < REMOTE.context_tokens else REMOTE

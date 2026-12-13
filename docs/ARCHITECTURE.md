@@ -118,7 +118,7 @@ read all files correctly in 12/12 runs. Details are in [docs/uk/CRUTCHES.md](uk/
 ## 6. Backends
 
 - **Strata (default local):** Qwen4-35B-A3B through Strata's OpenAI API on `127.0.0.1:8080`, no key, fixed model
-  name `qwen`, thinking via `reasoning_effort` (`off`/`high`), 256k window by default, short retries (a local server
+  name `qwen`, thinking via `reasoning_effort` (`off`/`high`), 320k window by default (Strata's `--context 320k`), short retries (a local server
   either runs or must be started; AIgor does not start it).
 - **Ollama:** one model for every role, `num_ctx` from settings, flash attention + q4_0 KV cache when AIgor starts
   the server itself. Role profiles only switch thinking, temperature and DRY sampling.

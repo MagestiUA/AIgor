@@ -58,10 +58,11 @@ load_dotenv()       # .env може містити й LCA_BACKEND, і LLM_API_KE
 BACKEND = _os.environ.get("LCA_BACKEND", "strata").lower()
 # Локальна модель за замовчуванням: Qwen4-35B-A3B у Strata (OpenAI-сумісний сервер на цьому ПК, ключ не потрібен).
 # Strata Ігорь НЕ запускає сам: сервер піднімають окремо (команда в його README). Модель там одна — ім'я "qwen".
-# Вікно 262144: понад 256K Strata вмикає експериментальний rope scaling.
+# Вікно = контекст, з яким запускаємо Strata (--context 320k → 327680, видно в /v1/models). Понад 256K Strata
+# попереджає про rope scaling, але «голки» на 275k модель знаходить 3/3.
 STRATA_URL = _os.environ.get("LCA_STRATA_URL", "http://127.0.0.1:8080/v1")
 STRATA_MODEL = "qwen"
-STRATA_CTX = 262144
+STRATA_CTX = 327680
 # Адреса сервера НЕ вшита в код (репозиторій публічний): її задають у Налаштуваннях застосунку
 # або змінною LCA_REMOTE_URL (напр. в .env: LCA_REMOTE_URL=http://host:8000/v1).
 REMOTE_BASE_URL = _os.environ.get("LCA_REMOTE_URL", "")

@@ -114,7 +114,7 @@ scripts/          release.py (збірка й реліз), run_task.py (прог
 
 - Python 3.12, `requests`, `reflex==0.9.5.post2`, `ddgs` (веб-пошук)
 - Локально (за замовчуванням): Strata з Qwen4-35B-A3B на `127.0.0.1:8080` (OpenAI API без ключа; Ігорь лише
-  підключається, сервер запускають окремо), вікно 256k
+  підключається, сервер запускають окремо), вікно 320k (як `--context 320k` у Strata)
 - або Ollama з моделлю `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, або OpenAI-сумісний сервер
 
 ## Ollama: q4_0 KV-cache + flash attention
