@@ -259,9 +259,14 @@ def llm_connection_section() -> rx.Component:
                   class_name="flex-wrap gap-2 pl-[108px]"),
         gap="2", class_name="w-full",
     )
-    strata = rx.text("Qwen4-35B-A3B у Strata на цьому комп'ютері (127.0.0.1:8080). Ігорь лише підключається: сервер Strata "
-                     "треба запустити окремо. Поки модель працює, відеокарта зайнята майже повністю.",
-                     class_name="text-xs text-gray-400")
+    strata = rx.vstack(
+        field("Тека Strata", rx.input(value=State.strata_dir, on_change=State.set_strata_dir, class_name="flex-1",
+                                      placeholder="напр. F:\\Strata (де terminal\\current\\bin\\strata.cmd)")),
+        rx.text("Qwen4-35B-A3B у Strata на цьому комп'ютері (127.0.0.1:8080). Якщо вказано теку, Ігорь сам запускає Strata, "
+                "коли вона не відповідає (~1 хв), і зупиняє при закритті, якщо запускав сам. Не запускає, поки працює "
+                "Unreal Editor або гра: модель займає майже всю відеопам'ять.",
+                class_name="text-xs text-gray-400"),
+        gap="2", class_name="w-full")
     return rx.vstack(
         rx.text("Підключення до LLM", class_name="text-xs text-gray-500 uppercase tracking-wide"),
         rx.hstack(

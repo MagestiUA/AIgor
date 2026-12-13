@@ -113,8 +113,9 @@ scripts/          release.py (збірка й реліз), run_task.py (прог
 ## Вимоги
 
 - Python 3.12, `requests`, `reflex==0.9.5.post2`, `ddgs` (веб-пошук)
-- Локально (за замовчуванням): Strata з Qwen4-35B-A3B на `127.0.0.1:8080` (OpenAI API без ключа; Ігорь лише
-  підключається, сервер запускають окремо), вікно 320k (як `--context 320k` у Strata)
+- Локально (за замовчуванням): Strata з Qwen4-35B-A3B на `127.0.0.1:8080` (OpenAI API без ключа). Якщо в
+  налаштуваннях вказано теку Strata, Ігорь сам запускає її, коли вона мовчить (але не поки працює Unreal Editor чи
+  гра), і зупиняє при виході, якщо запускав сам, вікно 320k (як `--context 320k` у Strata)
 - або Ollama з моделлю `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, або OpenAI-сумісний сервер
 
 ## Ollama: q4_0 KV-cache + flash attention

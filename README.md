@@ -75,7 +75,8 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    with nothing else to install. SmartScreen may ask: *More info → Run anyway*.
 2. **Settings** (gear, bottom-left) → *LLM connection*:
    - **Local (Strata, default):** run Qwen4-35B-A3B in Strata on
-     `127.0.0.1:8080` (OpenAI API, no key), pick *Local (Strata)*. AIgor only connects; it does not start Strata.
+     `127.0.0.1:8080` (OpenAI API, no key), pick *Local (Strata)* and set the Strata folder: AIgor then starts Strata itself when it is down (not while
+     Unreal Editor or the game runs) and stops it on exit if it started it.
      Default window 320k (matches Strata's `--context 320k`); on an RTX 5070 Ti it generates 190–240 tokens/s.
    - **Ollama:** install [Ollama](https://ollama.com), pull a model (e.g.
      `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, about 15 GB, fits 16 GB VRAM at a 64k window), pick *Ollama*.

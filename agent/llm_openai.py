@@ -104,6 +104,8 @@ class OpenAIClient:
         self.last_stats: dict = {}
         self.last_error: str = ""
         self.flavor = flavor                  # "strata" — локальна Qwen4: думання через reasoning_effort
+        self.autostart = None                 # () -> (ok, пояснення): підняти локальний сервер (Strata), якщо мовчить
+        self._autostart_tried = False
         self.strict = "deepseek" in base_url.lower()    # DeepSeek не знає vLLM-полів; для решти — автоперехід після 400
 
     # ── Допоміжне ───────────────────────────────────────────────────────────
@@ -196,9 +198,18 @@ class OpenAIClient:
                     r.close()
                 else:
                     self.last_error = ""
+                    self._autostart_tried = False     # сервер знову зупинять (напр. під Unreal) — наступного разу підніме знову
                     return r
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
                 self.last_error = str(e)
+                if self.autostart and not self._autostart_tried and isinstance(e, requests.exceptions.ConnectionError):
+                    # локальна Strata не запущена: один раз пробуємо підняти її (до ~1 хв), а не ретраїмо в порожнечу
+                    self._autostart_tried = True
+                    ok, why = self.autostart()
+                    if not ok:
+                        raise RuntimeError(why)
+                    deadline = time.monotonic() + self.wake_timeout
+                    continue
                 logs.get("llm").warning("немає зʼєднання з %s: %s — повтор", self.base_url, type(e).__name__)
             if time.monotonic() + self.retry_delay > deadline:
                 logs.get("llm").error("сервер не відповів за %.0fс (%s)", self.wake_timeout, self.last_error)

@@ -52,8 +52,11 @@ def make_client(settings: dict | None = None):
     if cfg["backend"] == "strata":
         from .llm_openai import OpenAIClient
         # локальний сервер не «прокидається» хвилинами, як орендований: недоступний → швидко кажемо, що його запустити
-        return OpenAIClient(base_url=cfg["base_url"], model=cfg["model"], api_key=cfg["api_key"], flavor="strata",
-                            wake_timeout=20.0, retry_delay=4.0)
+        c = OpenAIClient(base_url=cfg["base_url"], model=cfg["model"], api_key=cfg["api_key"], flavor="strata",
+                         wake_timeout=20.0, retry_delay=4.0)
+        from . import strata
+        c.autostart = lambda: strata.ensure_running(cfg["base_url"])     # налаштування читає свіжі (тека могла змінитись)
+        return c
     if cfg["backend"] == "openai":
         from .llm_openai import OpenAIClient
         return OpenAIClient(base_url=cfg["base_url"], model=cfg["model"], api_key=cfg["api_key"])

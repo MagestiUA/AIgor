@@ -477,6 +477,7 @@ class State(rx.State):
     # Підключення до LLM (agent/backend.py): бекенд/адреса/порт/модель. Сам API-ключ у
     # State НЕ тримаємо (State їде у фронтенд) — лише поле вводу нового ключу й прапор.
     llm_backend: str = "strata"
+    strata_dir: str = ""
     llm_host: str = ""
     llm_port: str = ""
     llm_model: str = ""
@@ -1142,6 +1143,7 @@ class State(rx.State):
         self.llm_backend = eff["backend"]
         self.llm_model = d.get("llm_model", "")
         self.llm_context = str(d.get("llm_context", "") or "")
+        self.strata_dir = d.get("strata_dir", "") or ""
         self.llm_key_saved = bool(d.get("llm_api_key"))
         from agent import servers
         self.server_names = servers.names()
@@ -1245,6 +1247,10 @@ class State(rx.State):
         self.llm_backend = v[0] if isinstance(v, list) else v
 
     @rx.event
+    def set_strata_dir(self, v: str):
+        self.strata_dir = v
+
+    @rx.event
     def set_llm_host(self, v: str):
         self.llm_host = v
 
@@ -1329,7 +1335,7 @@ class State(rx.State):
         cur = S.load()
         new = {**cur, "llm_backend": self.llm_backend, "llm_host": self.llm_host.strip(),
                "llm_port": self.llm_port.strip(), "llm_model": self.llm_model.strip(),
-               "llm_context": self.llm_context.strip()}
+               "llm_context": self.llm_context.strip(), "strata_dir": self.strata_dir.strip()}
         if self.llm_key_input.strip():
             new["llm_api_key"] = self.llm_key_input.strip()
         S.save(new)

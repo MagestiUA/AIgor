@@ -194,6 +194,7 @@ def _run_reflex_inplace(extra_args: list[str]) -> None:
 
 
 OLLAMA_PID_RE = re.compile(r"OLLAMA_SERVER_PID:(\d+)")
+STRATA_RE = re.compile(r"STRATA_STARTED:(.+)")
 
 
 def _start_proc(cmd: list[str], cwd: str | None = None) -> tuple[subprocess.Popen, "queue.Queue[str]", dict]:
@@ -206,7 +207,7 @@ def _start_proc(cmd: list[str], cwd: str | None = None) -> tuple[subprocess.Pope
                             text=True, encoding="utf-8", errors="replace", bufsize=1,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     url_q: "queue.Queue[str]" = queue.Queue(maxsize=1)
-    srv_state: dict = {"ollama_pid": None}
+    srv_state: dict = {"ollama_pid": None, "strata_dir": None}
     found = False
     try:
         from agent import logs as _logs
@@ -231,6 +232,9 @@ def _start_proc(cmd: list[str], cwd: str | None = None) -> tuple[subprocess.Pope
             m2 = OLLAMA_PID_RE.search(line)
             if m2:
                 srv_state["ollama_pid"] = int(m2.group(1))
+            m3 = STRATA_RE.search(line)
+            if m3:                                  # Strata підняв agent.strata.ensure_running — зупинимо при виході
+                srv_state["strata_dir"] = m3.group(1).strip()
         if not found:
             url_q.put("")   # процес завершився, не дочекавшись рядка з URL
 
@@ -272,6 +276,14 @@ def _stop_ollama(pid: int | None) -> None:
     іншим програмам)."""
     if pid:
         _kill_tree(pid)
+
+
+def _stop_strata(d: str | None, log) -> None:
+    """Зупинити Strata, але ЛИШЕ якщо її підняв цей запуск Ігоря (звільнити відеокарту, напр. під Unreal)."""
+    if d:
+        log.info("зупиняю Strata, яку запустив Ігорь")
+        from agent import strata
+        strata.stop(d)
 
 
 def _free_port() -> int:
@@ -422,6 +434,7 @@ def _run_prod(no_window: bool) -> None:
         log.info("зупиняю сервер (код виходу=%s)", proc.poll())
         _stop_server(proc)
         _stop_ollama(srv_state.get("ollama_pid"))
+        _stop_strata(srv_state.get("strata_dir"), log)
         updater.launch_pending_update(log)             # якщо користувач натиснув «Оновити» — підмінити exe й запустити нову
 
 
@@ -462,6 +475,7 @@ def main() -> None:
         log.info("зупиняю сервер (код виходу=%s)", proc.poll())
         _stop_server(proc)
         _stop_ollama(srv_state.get("ollama_pid"))
+        _stop_strata(srv_state.get("strata_dir"), log)
 
 
 if __name__ == "__main__":

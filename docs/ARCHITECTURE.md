@@ -118,8 +118,10 @@ read all files correctly in 12/12 runs. Details are in [docs/uk/CRUTCHES.md](uk/
 ## 6. Backends
 
 - **Strata (default local):** Qwen4-35B-A3B through Strata's OpenAI API on `127.0.0.1:8080`, no key, fixed model
-  name `qwen`, thinking via `reasoning_effort` (`off`/`high`), 320k window by default (Strata's `--context 320k`), short retries (a local server
-  either runs or must be started; AIgor does not start it).
+  name `qwen`, thinking via `reasoning_effort` (`off`/`high`), 320k window by default (Strata's `--context 320k`), short retries. `agent/strata.py`
+  starts Strata on the first refused connection when its folder is set (`strata_dir`): not while GPU-heavy apps run
+  (Unreal Editor, the game), never downloads the engine, uses the Claude app's virtualized `%LOCALAPPDATA%` when the
+  engine lives there, prints `STRATA_STARTED:<dir>` so `main.py` stops it on exit.
 - **Ollama:** one model for every role, `num_ctx` from settings, flash attention + q4_0 KV cache when AIgor starts
   the server itself. Role profiles only switch thinking, temperature and DRY sampling.
 - **OpenAI-compatible:**
