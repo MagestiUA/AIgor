@@ -3,7 +3,7 @@
 *Українською — [README.uk.md](README.uk.md).*
 
 **A desktop coding agent built for weak and mid-size open LLMs.** It runs on a 27B model quantized to fit a 16 GB
-consumer GPU (Qwen3.8-27B via Ollama) or on any OpenAI-compatible server (vLLM, DeepSeek, …), and still works on
+consumer GPU (Qwen4-35B-A3B via Strata, or Qwen3.8-27B via Ollama) or on any OpenAI-compatible server (vLLM, DeepSeek, …), and still works on
 real projects with large files. It doesn't rely on the model keeping everything in its window. The planner splits
 work into narrow steps, context lives in files, compression always leaves a pointer back to the original, and the
 model searches instead of reading whole files.
@@ -74,8 +74,11 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 1. Download `Igor.exe` from [Releases](https://github.com/MagestiUA/AIgor/releases/latest). It is a single file,
    with nothing else to install. SmartScreen may ask: *More info → Run anyway*.
 2. **Settings** (gear, bottom-left) → *LLM connection*:
-   - **Local:** install [Ollama](https://ollama.com), pull a model (default
-     `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, about 15 GB, fits 16 GB VRAM at a 64k window), pick *Local*.
+   - **Local (Strata, default):** run Qwen4-35B-A3B in Strata on
+     `127.0.0.1:8080` (OpenAI API, no key), pick *Local (Strata)*. AIgor only connects; it does not start Strata.
+     Default window 256k; on an RTX 5070 Ti it generates 190–240 tokens/s.
+   - **Ollama:** install [Ollama](https://ollama.com), pull a model (e.g.
+     `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`, about 15 GB, fits 16 GB VRAM at a 64k window), pick *Ollama*.
    - **Server:** enter host, port, API key, then *Check* → *Save*.
 3. **Code** mode → choose the project folder → describe the task.
 

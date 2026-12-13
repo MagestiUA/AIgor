@@ -117,6 +117,16 @@ def main() -> None:
             {"function": {"name": "read_file", "arguments": {"path": "a.py"}}}]
         assert done["stats"]["prompt"] == 11 and done["stats"]["out"] == 7
 
+        # Strata (локальна Qwen4): думання через reasoning_effort, без vLLM-поля chat_template_kwargs
+        from agent import backend
+        st = backend.make_client({"llm_backend": "strata"})
+        st.base_url = base
+        st.chat([{"role": "user", "content": "a"}], profile=config.EXECUTOR)
+        b = SEEN[-1]["body"]
+        assert b["reasoning_effort"] == "off" and "chat_template_kwargs" not in b and b["model"] == config.STRATA_MODEL
+        st.chat([{"role": "user", "content": "a"}], profile=config.PLANNER)
+        assert SEEN[-1]["body"]["reasoning_effort"] == "high"
+
         # гібернація: перші 2 запити 503 -> ретрай -> успіх
         FAIL_FIRST["n"] = 2
         n0 = len(SEEN)
@@ -131,6 +141,13 @@ def main() -> None:
             assert False
         except RuntimeError as e:
             assert "не відповідає" in str(e)
+        # Strata не запущена -> підказка запустити її
+        try:
+            OpenAIClient(base_url=base, wake_timeout=0.3, retry_delay=0.1, api_key="local", flavor="strata").chat(
+                [{"role": "user", "content": "x"}])
+            assert False
+        except RuntimeError as e:
+            assert "Strata" in str(e)
     finally:
         srv.shutdown()
         if real_key is None:

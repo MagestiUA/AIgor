@@ -30,8 +30,16 @@ def main() -> None:
     r = backend.resolve({"llm_backend": "openai", "llm_host": "srv", "llm_port": "9",
                          "llm_api_key": "k", "llm_model": "mm"})
     assert r == {"backend": "openai", "base_url": "http://srv:9/v1", "model": "mm", "api_key": "k"}
-    r = backend.resolve({})
-    assert r["base_url"] == config.REMOTE_BASE_URL and r["model"] == config.LOCAL_MODEL      # дефолтний бекенд — локальний
+    r = backend.resolve({})      # дефолтний бекенд — локальна Strata (якщо LCA_BACKEND не задано)
+    if config.BACKEND == "strata":
+        assert r == {"backend": "strata", "base_url": config.STRATA_URL, "model": config.STRATA_MODEL, "api_key": "local"}
+    r = backend.resolve({"llm_backend": "ollama"})
+    assert r["base_url"] == config.REMOTE_BASE_URL and r["model"] == config.LOCAL_MODEL
+    # Strata ігнорує поля сервера/моделі, що лишились від інших бекендів
+    r = backend.resolve({"llm_backend": "strata", "llm_host": "srv", "llm_port": "9", "llm_model": "mm"})
+    assert r["base_url"] == config.STRATA_URL and r["model"] == config.STRATA_MODEL
+    c = backend.make_client({"llm_backend": "strata"})
+    assert isinstance(c, OpenAIClient) and c.flavor == "strata" and c.wake_timeout <= 30
     assert backend.resolve({"llm_backend": "openai"})["model"] == config.REMOTE_MODEL
 
     c = backend.make_client({"llm_backend": "openai", "llm_host": "srv", "llm_port": "9",
@@ -72,6 +80,16 @@ def main() -> None:
     with mock.patch("agent.backend.requests.get", side_effect=_rq.exceptions.ConnectionError()):
         ok, msg = backend.test_ollama()
         assert not ok and "не відповідає" in msg
+    # локальна Strata: /models без ключа
+    class RS:
+        def raise_for_status(self): pass
+        def json(self): return {"data": [{"id": "qwen"}]}
+    with mock.patch("agent.backend.requests.get", return_value=RS()) as g:
+        ok, msg = backend.test_strata()
+        assert ok and "qwen" in msg and g.call_args[0][0] == config.STRATA_URL + "/models"
+    with mock.patch("agent.backend.requests.get", side_effect=_rq.exceptions.ConnectionError()):
+        ok, msg = backend.test_strata()
+        assert not ok and "Strata не відповідає" in msg
     print("OK: backend — build_base_url, пріоритети, make_client, test_connection (ok/401/недоступний), test_ollama")
 
 

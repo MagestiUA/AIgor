@@ -1,4 +1,4 @@
-"""Клієнт OpenAI-сумісного API (vLLM на орендованому H100) з ТИМ САМИМ інтерфейсом,
+"""Клієнт OpenAI-сумісного API (vLLM на орендованому H100, локальна Strata) з ТИМ САМИМ інтерфейсом,
 що й llm.OllamaClient: chat / chat_stream / unload / last_stats / last_error.
 Решта коду (agent_loop, convo, topics, lca_web…) працює з клієнтом, не знаючи
 бекенда — вибір у lca_web.get_client() за config.BACKEND.
@@ -94,7 +94,7 @@ def _split_think(content: str, thinking: str) -> tuple[str, str]:
 class OpenAIClient:
     def __init__(self, base_url: str = config.REMOTE_BASE_URL, model: str = config.REMOTE_MODEL,
                  key_env: str = config.REMOTE_KEY_ENV, wake_timeout: float = 660.0,
-                 retry_delay: float = 15.0, api_key: str = ""):
+                 retry_delay: float = 15.0, api_key: str = "", flavor: str = ""):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.key_env = key_env
@@ -103,6 +103,7 @@ class OpenAIClient:
         self.retry_delay = retry_delay
         self.last_stats: dict = {}
         self.last_error: str = ""
+        self.flavor = flavor                  # "strata" — локальна Qwen4: думання через reasoning_effort
         self.strict = "deepseek" in base_url.lower()    # DeepSeek не знає vLLM-полів; для решти — автоперехід після 400
 
     # ── Допоміжне ───────────────────────────────────────────────────────────
@@ -126,6 +127,12 @@ class OpenAIClient:
             # у історії є виклики тулів → DeepSeek вимагав би повертати reasoning_content кожного ходу; тож без роздумів
             in_tool_loop = any(m.get("role") == "tool" or m.get("tool_calls") for m in msgs)
             p["thinking"] = {"type": "enabled" if profile.get("think") and not in_tool_loop else "disabled"}
+        elif self.flavor == "strata":
+            # Strata (Qwen4): рівень думання — reasoning_effort (off|low|high|xhigh); без нього думає на high
+            p["reasoning_effort"] = "high" if profile.get("think") else "off"
+            for k in _PASS_OPTIONS:
+                if k in profile.get("options", {}):
+                    p[k] = profile["options"][k]
         else:
             p["chat_template_kwargs"] = {"enable_thinking": bool(profile.get("think"))}
             for k in _PASS_OPTIONS:
@@ -195,6 +202,9 @@ class OpenAIClient:
                 logs.get("llm").warning("немає зʼєднання з %s: %s — повтор", self.base_url, type(e).__name__)
             if time.monotonic() + self.retry_delay > deadline:
                 logs.get("llm").error("сервер не відповів за %.0fс (%s)", self.wake_timeout, self.last_error)
+                if self.flavor == "strata":
+                    raise RuntimeError(f"Локальна модель (Strata) не відповідає на {self.base_url} "
+                                       f"({self.last_error}). Запустіть сервер Strata з Qwen4.")
                 raise RuntimeError(f"LLM-сервер не відповідає ({self.last_error}). Можливо, він у "
                                    "гібернації або ваш IP не доданий у фаєрвол.")
             time.sleep(self.retry_delay)

@@ -12,6 +12,9 @@ def main() -> None:
     assert limits.get({"llm_backend": "ollama", "llm_context": "32768"}).context_tokens == 32768        # своє вікно
     assert limits.get({"llm_backend": "ollama", "llm_context": "abc"}).context_tokens == config.LOCAL_CTX
     assert limits.get({"llm_backend": "openai"}) is limits.REMOTE
+    # Strata (Qwen4): типове вікно своє — 256k, а не 64k Ollama; своє вікно з налаштувань так само перекриває
+    assert limits.get({"llm_backend": "strata"}).context_tokens == config.STRATA_CTX
+    assert limits.get({"llm_backend": "strata", "llm_context": "131072"}).context_tokens == 131072
     assert limits.get({"llm_backend": "openai", "llm_context": "32768"}).context_tokens == 32768
     # «милиці» слабкої моделі — лише за налаштуванням (за замовчуванням вимкнено і локально, і на сервері)
     assert not limits.get({"llm_backend": "ollama"}).weak_model_fixes and not limits.get({"llm_backend": "openai"}).weak_model_fixes

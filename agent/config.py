@@ -48,14 +48,20 @@ def load_dotenv(path=None) -> None:
             _os.environ.setdefault(k, v)
 
 
-# Бекенд LLM: "ollama" (локально, дефолт) | "openai" (орендований vLLM на H100,
+# Бекенд LLM: "strata" (локально, Qwen4, дефолт) | "ollama" (локально) | "openai" (орендований vLLM на H100,
 # OpenAI-сумісний API; клієнт — llm_openai.OpenAIClient). Перемикання: env LCA_BACKEND.
 # При "openai" профілі нижче лишаються (think/temperature працюють), а їхні
 # ollama-специфічні поля (model, num_ctx, DRY) ігноруються — модель одна: REMOTE_MODEL.
 # Ключ — з env LLM_API_KEY (у код/репо НЕ кладемо).
 import os as _os
 load_dotenv()       # .env може містити й LCA_BACKEND, і LLM_API_KEY — читаємо ДО них
-BACKEND = _os.environ.get("LCA_BACKEND", "ollama").lower()
+BACKEND = _os.environ.get("LCA_BACKEND", "strata").lower()
+# Локальна модель за замовчуванням: Qwen4-35B-A3B у Strata (OpenAI-сумісний сервер на цьому ПК, ключ не потрібен).
+# Strata Ігорь НЕ запускає сам: сервер піднімають окремо (команда в його README). Модель там одна — ім'я "qwen".
+# Вікно 262144: понад 256K Strata вмикає експериментальний rope scaling.
+STRATA_URL = _os.environ.get("LCA_STRATA_URL", "http://127.0.0.1:8080/v1")
+STRATA_MODEL = "qwen"
+STRATA_CTX = 262144
 # Адреса сервера НЕ вшита в код (репозиторій публічний): її задають у Налаштуваннях застосунку
 # або змінною LCA_REMOTE_URL (напр. в .env: LCA_REMOTE_URL=http://host:8000/v1).
 REMOTE_BASE_URL = _os.environ.get("LCA_REMOTE_URL", "")

@@ -10,7 +10,8 @@ py -3.12 -m venv .venv
 .venv\Scripts\python main.py
 ```
 
-You need a model: local [Ollama](https://ollama.com) (default `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`) or any
+You need a model: local Strata with Qwen4-35B-A3B on `127.0.0.1:8080` (default), [Ollama](https://ollama.com)
+(e.g. `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL`) or any
 OpenAI-compatible server. Set it in Settings → LLM connection.
 
 ## Tests

@@ -4,7 +4,7 @@
 дефолти config.py. Це потрібно для збірки для інших розробників: у них немає нашого
 .env — адресу сервера, порт і власний ключ вони задають у вікні налаштувань.
 
-Ключі settings.json: llm_backend ("" | "ollama" | "openai"), llm_host, llm_port,
+Ключі settings.json: llm_backend ("" | "strata" | "ollama" | "openai"), llm_host, llm_port,
 llm_api_key, llm_model ("" = взяти першу модель із /v1/models).
 """
 from __future__ import annotations
@@ -35,7 +35,9 @@ def build_base_url(host: str, port: str | int = "") -> str:
 def resolve(settings: dict | None = None) -> dict:
     """Ефективна конфігурація: {backend, base_url, model, api_key}."""
     s = settings if settings is not None else S.load()
-    backend = (s.get("llm_backend") or config.BACKEND or "ollama").lower()
+    backend = (s.get("llm_backend") or config.BACKEND or "strata").lower()
+    if backend == "strata":     # локальна Qwen4 у Strata: адреса й модель фіксовані (поля сервера/моделі — для інших бекендів)
+        return {"backend": "strata", "base_url": config.STRATA_URL, "model": config.STRATA_MODEL, "api_key": "local"}
     base_url = build_base_url(s.get("llm_host", ""), s.get("llm_port", "")) or config.REMOTE_BASE_URL
     return {
         "backend": backend,
@@ -47,6 +49,11 @@ def resolve(settings: dict | None = None) -> dict:
 
 def make_client(settings: dict | None = None):
     cfg = resolve(settings)
+    if cfg["backend"] == "strata":
+        from .llm_openai import OpenAIClient
+        # локальний сервер не «прокидається» хвилинами, як орендований: недоступний → швидко кажемо, що його запустити
+        return OpenAIClient(base_url=cfg["base_url"], model=cfg["model"], api_key=cfg["api_key"], flavor="strata",
+                            wake_timeout=20.0, retry_delay=4.0)
     if cfg["backend"] == "openai":
         from .llm_openai import OpenAIClient
         return OpenAIClient(base_url=cfg["base_url"], model=cfg["model"], api_key=cfg["api_key"])
@@ -82,6 +89,21 @@ def test_connection(base_url: str, api_key: str = "", timeout: float = 15.0) -> 
     except Exception:
         return False, "Відповідь сервера — не OpenAI-сумісний /models.", []
     return True, f"З'єднання OK. Моделі: {', '.join(models) or '—'}", models
+
+
+def test_strata(base_url: str = "", timeout: float = 5.0) -> tuple[bool, str]:
+    """Перевірка локальної Strata: GET /models без ключа."""
+    url = (base_url or config.STRATA_URL).rstrip("/")
+    try:
+        r = requests.get(url + "/models", timeout=timeout)
+        r.raise_for_status()
+        models = [m.get("id", "") for m in r.json().get("data", [])]
+    except requests.exceptions.RequestException:
+        return False, (f"Strata не відповідає на {url}. Запустіть сервер Strata з моделлю Qwen4 "
+                       "(і закрийте важкі програми на відеокарті).")
+    except ValueError:
+        return False, "Відповідь Strata не схожа на OpenAI /models."
+    return True, f"З'єднання OK. Strata: {', '.join(models) or 'модель завантажується'}"
 
 
 def ollama_models(host: str = "", timeout: float = 5.0) -> list[str]:

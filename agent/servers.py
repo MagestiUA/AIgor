@@ -11,6 +11,8 @@ FIELDS = ("backend", "host", "port", "model", "context", "api_key")
 
 
 def make_name(backend: str, host: str, port: str, model: str) -> str:
+    if backend == "strata":
+        return "Локально · Qwen4 (Strata)"
     if backend == "ollama":
         return f"Локально · {model or 'модель за замовчуванням'}"
     addr = f"{host}:{port}" if port else host

@@ -476,7 +476,7 @@ class State(rx.State):
     font_ui: int = 13
     # Підключення до LLM (agent/backend.py): бекенд/адреса/порт/модель. Сам API-ключ у
     # State НЕ тримаємо (State їде у фронтенд) — лише поле вводу нового ключу й прапор.
-    llm_backend: str = "ollama"
+    llm_backend: str = "strata"
     llm_host: str = ""
     llm_port: str = ""
     llm_model: str = ""
@@ -635,6 +635,9 @@ class State(rx.State):
             host = f"{u.hostname}:{u.port}" if u.port else str(u.hostname or "")
             rows.append({"label": "Сервер", "value": host or "не налаштовано (Налаштування)"})
             rows.append({"label": "Модель", "value": eff["model"] or "авто"})
+        elif eff["backend"] == "strata":
+            rows.append({"label": "Бекенд", "value": "локально (Strata)"})
+            rows.append({"label": "Модель", "value": "Qwen4-35B-A3B"})
         else:
             rows.append({"label": "Бекенд", "value": "локально (Ollama)"})
             rows.append({"label": "Модель", "value": eff["model"]})
@@ -1459,6 +1462,13 @@ class State(rx.State):
             self.llm_testing, self.llm_test_msg = True, "Перевіряю…"
             host, port, typed = self.llm_host, self.llm_port, self.llm_key_input.strip()
             local_model = self.llm_model.strip() if self.llm_backend == "ollama" else None
+            is_strata = self.llm_backend == "strata"
+        if is_strata:                                              # локальна Strata: ключа й вибору моделі нема
+            ok, msg = await asyncio.to_thread(backend.test_strata)
+            async with self:
+                self.llm_testing, self.llm_test_ok, self.llm_test_msg = False, ok, msg
+                self.llm_models = []
+            return
         if local_model is not None:                                # локальний режим: Ollama, а не OpenAI-сервер
             ok, msg = await asyncio.to_thread(lambda: backend.test_ollama(local_model))
             found = await asyncio.to_thread(backend.ollama_models)

@@ -83,10 +83,12 @@ def get(settings: dict | None = None) -> Limits:
         win = int(str(s.get("llm_context") or "0").strip() or 0)      # свій розмір вікна з налаштувань
     except ValueError:
         win = 0
-    if backend.resolve(s)["backend"] != "openai":
+    b = backend.resolve(s)["backend"]
+    if b != "openai":
         from . import config
-        # локальний режим: ті самі «серверні» правила, але бюджети (ліміти перед стисненням тощо) під обране вікно
-        lim = scaled(REMOTE, win if win >= 2048 else config.LOCAL_CTX)
+        # локальний режим: ті самі «серверні» правила, але бюджети (ліміти перед стисненням тощо) під обране вікно;
+        # типове вікно — своє для кожного рушія (Ollama на 16 ГБ — 64k, Strata з Qwen4 — 256k)
+        lim = scaled(REMOTE, win if win >= 2048 else (config.STRATA_CTX if b == "strata" else config.LOCAL_CTX))
     else:
         lim = scaled(REMOTE, win) if 2048 <= win < REMOTE.context_tokens else REMOTE
     if s.get("weak_model_fixes") and not lim.weak_model_fixes:

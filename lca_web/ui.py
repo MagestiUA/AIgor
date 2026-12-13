@@ -223,7 +223,7 @@ def mode_switch() -> rx.Component:
 
 
 def llm_connection_section() -> rx.Component:
-    """Підключення до LLM: локальна Ollama або OpenAI-сумісний сервер (vLLM)."""
+    """Підключення до LLM: локальна Strata (Qwen4), Ollama або OpenAI-сумісний сервер (vLLM)."""
     def field(label, ctrl):
         return rx.hstack(rx.text(label, class_name="text-sm text-gray-300 w-24 shrink-0"),
                          ctrl, class_name="items-center gap-3 w-full")
@@ -248,7 +248,8 @@ def llm_connection_section() -> rx.Component:
     )
     ctx_field = field("Вікно (токени)", rx.input(
         value=State.llm_context, on_change=State.set_llm_context, class_name="flex-1",
-        placeholder=rx.cond(State.llm_backend == "openai", "пусто = 262144 (вікно сервера)", "пусто = за замовчуванням (65536)")))
+        placeholder=rx.match(State.llm_backend, ("openai", "пусто = 262144 (вікно сервера)"),
+                             ("strata", "пусто = 262144"), "пусто = за замовчуванням (65536)")))
     local = rx.vstack(
         field("Модель", rx.input(value=State.llm_model, on_change=State.set_llm_model, class_name="flex-1",
                                  placeholder="пусто = Qwen3.8-27B (UD-Q3_K_XL)")),
@@ -258,6 +259,9 @@ def llm_connection_section() -> rx.Component:
                   class_name="flex-wrap gap-2 pl-[108px]"),
         gap="2", class_name="w-full",
     )
+    strata = rx.text("Qwen4-35B-A3B у Strata на цьому комп'ютері (127.0.0.1:8080). Ігорь лише підключається: сервер Strata "
+                     "треба запустити окремо. Поки модель працює, відеокарта зайнята майже повністю.",
+                     class_name="text-xs text-gray-400")
     return rx.vstack(
         rx.text("Підключення до LLM", class_name="text-xs text-gray-500 uppercase tracking-wide"),
         rx.hstack(
@@ -269,11 +273,12 @@ def llm_connection_section() -> rx.Component:
             class_name="items-center gap-2 w-full",
         ),
         rx.segmented_control.root(
-            rx.segmented_control.item("Локально (Ollama)", value="ollama"),
+            rx.segmented_control.item("Локально (Strata)", value="strata"),
+            rx.segmented_control.item("Ollama", value="ollama"),
             rx.segmented_control.item("Сервер (OpenAI API)", value="openai"),
             value=State.llm_backend, on_change=State.set_llm_backend, size="2", class_name="w-full",
         ),
-        rx.cond(State.llm_backend == "openai", remote, local),
+        rx.match(State.llm_backend, ("openai", remote), ("strata", strata), local),
         ctx_field,
         rx.text("Вікно визначає, коли чат стискається: бюджети підсумків і вкладень масштабуються під нього. Для локальної "
                 "моделі не ставте більше, ніж вміщає відеопам'ять (інакше модель вилізе на CPU й сповільниться).",
