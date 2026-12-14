@@ -90,9 +90,22 @@ def main() -> None:
             mock.patch.object(strata, "blockers_running", return_value=[]), \
             mock.patch.object(strata, "engine_localappdata", return_value=str(virt)), \
             mock.patch.object(strata.subprocess, "run",
-                              return_value=SimpleNamespace(returncode=2, stdout="a\nb\nout of memory", stderr="")):
+                              return_value=SimpleNamespace(returncode=2, stdout="a\nb\nout of memory", stderr="")), \
+            mock.patch.object(strata, "LATE_WAIT", 0.2):
         ok, why = strata.ensure_running(url, s)
         assert not ok and "out of memory" in why
+    # launch здався (код 6), а сервер піднявся пізніше сам -> успіх, і Ігорь потім його зупинить
+    pings = iter([False, False] + [True] * 5)
+    with mock.patch.object(strata, "ping", side_effect=lambda *a, **k: next(pings)), \
+            mock.patch.object(strata, "blockers_running", return_value=[]), \
+            mock.patch.object(strata, "engine_localappdata", return_value=str(virt)), \
+            mock.patch.object(strata.time, "sleep"), \
+            mock.patch("builtins.print") as pr, \
+            mock.patch.object(strata.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=6, stdout="lost the host", stderr="")):
+        ok, why = strata.ensure_running(url, s)
+        assert ok and not why, why
+        assert any("STRATA_STARTED:" in str(c) for c in pr.call_args_list)
 
     # клієнт: сервер мовчить -> автозапуск рівно раз; після нього запит іде
     srv = HTTPServer(("127.0.0.1", 0), H)

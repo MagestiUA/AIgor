@@ -28,6 +28,10 @@ BLOCKERS = ("UnrealEditor", "FishingDreams")
 LAUNCH_ARGS = ["launch", "--model", "ud-iq4_xs", "--family", "qwen4-35b-a3b", "--context", "320k", "--kv", "q4_0",
                "--vision", "cpu", "--tune", "skip", "--access", "local", "--port", "8080", "--yes", "--no-tui"]
 LAUNCH_TIMEOUT = 600
+# launch буває здається раніше за саму Strata («the launcher lost the host while the model started»): поки 20 ГБ моделі
+# вантажаться в RAM, Windows підвисає, launch вважає сервер мертвим і виходить з кодом 6 — а сервер за хвилину
+# відповідає. Тому після провалу launch ще чекаємо сервер.
+LATE_WAIT = 180
 # Скільки токенів отримує картинка. Strata для зору на процесорі ставить 300 (~640x480) — дрібні деталі розмиваються.
 # 1024 (~1280x800) помітно точніше (рифлення, кількість ручок, без вигаданих деталей) ціною ~10 с кодування на картинку.
 # launch бере це значення із «запам'ятованого» конфігу моделі (install\strata-<модель>.json, ключ vision.max_tokens).
@@ -105,6 +109,15 @@ def ping(base_url: str, timeout: float = 3.0) -> bool:
         return False
 
 
+def wait_up(base_url: str, seconds: float, step: float = 5.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if ping(base_url, timeout=3):
+            return True
+        time.sleep(step)
+    return ping(base_url, timeout=3)
+
+
 def _env(d: Path, local: str) -> dict:
     return {**os.environ, "LOCALAPPDATA": local, "STRATA_DATA_DIR": str(d), "STRATA_SOURCE": "huggingface"}
 
@@ -138,10 +151,12 @@ def ensure_running(base_url: str, settings: dict | None = None) -> tuple[bool, s
             return False, f"Strata не запустилась за {LAUNCH_TIMEOUT // 60} хв."
         except OSError as e:
             return False, f"Не вдалося запустити Strata: {e}"
-        if r.returncode != 0 or not ping(base_url, timeout=10):
+        if (r.returncode != 0 or not ping(base_url, timeout=10)) and not wait_up(base_url, LATE_WAIT):
             tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
             log.error("Strata не запустилась (код %s): %s", r.returncode, " | ".join(tail))
             return False, "Strata не запустилась: " + (" ".join(tail)[-300:] or f"код {r.returncode}")
+        if r.returncode != 0:
+            log.warning("launch повернув код %s, але Strata піднялась сама", r.returncode)
         log.info("Strata запущена за %.0f с", time.monotonic() - t0)
         print(f"STRATA_STARTED:{d}", flush=True)         # main.py зупинить її при закритті Ігоря
         return True, ""
