@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import threading
@@ -27,6 +28,11 @@ BLOCKERS = ("UnrealEditor", "FishingDreams")
 LAUNCH_ARGS = ["launch", "--model", "ud-iq4_xs", "--family", "qwen4-35b-a3b", "--context", "320k", "--kv", "q4_0",
                "--vision", "cpu", "--tune", "skip", "--access", "local", "--port", "8080", "--yes", "--no-tui"]
 LAUNCH_TIMEOUT = 600
+# Скільки токенів отримує картинка. Strata для зору на процесорі ставить 300 (~640x480) — дрібні деталі розмиваються.
+# 1024 (~1280x800) помітно точніше (рифлення, кількість ручок, без вигаданих деталей) ціною ~10 с кодування на картинку.
+# launch бере це значення із «запам'ятованого» конфігу моделі (install\strata-<модель>.json, ключ vision.max_tokens).
+VISION_TOKENS = 1024
+INSTALL_CFG = "strata-qwen4-35b-a3b-ud-iq4_xs.json"
 _lock = threading.Lock()
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -64,6 +70,22 @@ def engine_localappdata(environ=None) -> str | None:
         if _has_engine(c):
             return str(c)
     return None
+
+
+def set_vision_tokens(local: str, tokens: int = VISION_TOKENS) -> bool:
+    """Записати ліміт токенів картинки в конфіг моделі Strata (його читає launch). True — змінили. Конфігу ще немає
+    (перший запуск після встановлення) — нічого: Strata створить свій, а ліміт піднімемо наступного разу."""
+    p = Path(local) / "Strata" / "install" / INSTALL_CFG
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8-sig"))
+        vis = cfg.get("vision")
+        if not isinstance(vis, dict) or vis.get("max_tokens") == tokens:
+            return False
+        vis["max_tokens"] = tokens
+        p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def blockers_running() -> list[str]:
@@ -104,6 +126,8 @@ def ensure_running(base_url: str, settings: dict | None = None) -> tuple[bool, s
         if local is None:
             return False, "Strata не запущена, а її рушій не знайдено (%LOCALAPPDATA%\\Strata). Встановіть Strata."
         log = logs.get("llm")
+        if set_vision_tokens(local):
+            log.info("Strata: картинка — до %d токенів", VISION_TOKENS)
         log.info("запускаю Strata з %s (LOCALAPPDATA=%s)", d, local)
         t0 = time.monotonic()
         try:

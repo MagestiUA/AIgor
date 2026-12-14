@@ -1,6 +1,7 @@
 """Офлайн-тест agent/strata.py: автозапуск Strata (тека, блокувальники, рушій, успіх/провал) і те, що клієнт
 пробує автозапуск рівно раз. Справжніх процесів не запускаємо (subprocess.run/ping/tasklist підмінені),
 налаштування передаємо dict-ом, файли — лише в tempdir."""
+import json
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -120,6 +121,15 @@ def main() -> None:
         assert False
     except RuntimeError as e:
         assert "UnrealEditor" in str(e)
+    # ліміт токенів картинки: правимо лише vision.max_tokens конфігу моделі, решту не чіпаємо
+    loc = tmp / "vt"
+    assert not strata.set_vision_tokens(str(loc))                      # конфігу ще немає — нічого
+    cfgp = loc / "Strata" / "install" / strata.INSTALL_CFG
+    cfgp.parent.mkdir(parents=True)
+    cfgp.write_text(json.dumps({"ctx": 327680, "vision": {"gpu": False, "max_tokens": 300}}), encoding="utf-8")
+    assert strata.set_vision_tokens(str(loc)) and not strata.set_vision_tokens(str(loc))
+    got = json.loads(cfgp.read_text(encoding="utf-8"))
+    assert got == {"ctx": 327680, "vision": {"gpu": False, "max_tokens": strata.VISION_TOKENS}}, got
     print("OK: strata — тека, рушій (віртуалізований AppData), блокувальники, запуск/провал, автозапуск у клієнті")
 
 
