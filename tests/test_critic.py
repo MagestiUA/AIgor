@@ -112,7 +112,7 @@ def _main(tmp: Path) -> None:
                              since_ts=t0, mode="deny"))
     assert not v.ok and v.blocking()[0]["where"] == "calc.py:2", v
     first = model.seen[0]
-    assert set(first["tools"]) == {"read_file", "search", "list_dir"}, first["tools"]          # без run_shell
+    assert set(first["tools"]) == {"read_file", "search", "list_dir", "view_image"}, first["tools"]          # без run_shell
     prompt = first["messages"][1]["content"]
     assert "Додай функцію додавання add" in prompt and "+    return a - b" in prompt and "ЗАБОРОНЕНО" in prompt
     assert "Крок виконано" not in prompt and "звіт" not in prompt.lower()                       # незалежність

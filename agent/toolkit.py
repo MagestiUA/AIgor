@@ -32,6 +32,8 @@ class ToolContext:
     track_project: bool = False          # оновлювати «Карту проєкту» при read/write (код-режим)
     extra_roots: list = field(default_factory=list)   # додаткові теки проєкту: читання/запис за абсолютним шляхом
     session_id: str = ""                 # id чату — для нотаток сесії (remember/recall)
+    pending_images: list = field(default_factory=list)  # data-URL картинок від тулів (view_image, MCP) — steploop додасть
+                                                        # їх моделі наступним повідомленням
 
 
 @dataclass
@@ -530,6 +532,28 @@ def h_recall_history(args, ctx):
     return history.search(msgs, str(args.get("query") or ""), number or None)
 
 
+def h_view_image(args, ctx):
+    """Подивитися на картинку з диска (рендер, фото-референс, скриншот): модель отримає її наступним повідомленням."""
+    from . import images
+    p, label, err = _locate(ctx, args.get("path") or "")
+    if p is None:
+        return err
+    if not images.is_image_name(p.name):
+        return f"це не картинка: {label} (підтримуються {', '.join(sorted(images.IMAGE_EXTS))})"
+    try:
+        region = images.parse_region(args.get("region"))
+        url = images.for_model(p.read_bytes(), region=region)
+    except ValueError as e:
+        return f"view_image: {e}"
+    except OSError as e:
+        return f"не вдалося прочитати {label}: {e}"
+    if url is None:
+        return f"не вдалося розпізнати зображення: {label}"
+    ctx.pending_images.append(url)
+    where = f" (фрагмент {args.get('region')}, збільшено)" if region else ""
+    return f"картинку {label}{where} додано до наступного повідомлення — подивись на неї"
+
+
 def h_web_search(args, ctx):
     from . import websearch
     res = websearch.search(args.get("query", ""),
@@ -634,6 +658,20 @@ def default_registry() -> ToolRegistry:
                     {"query": {"type": "string", "description": "ключові слова для пошуку"},
                      "number": {"type": "integer", "description": "номер повідомлення з попереднього пошуку"}},
                     [], h_recall_history))
+    r.register(Tool("view_image",
+                    "Подивитися на картинку з диска (PNG/JPEG/WebP: рендер, фото-референс, скриншот) — вона прийде "
+                    "наступним повідомленням. Дрібні деталі погано видно на всьому кадрі: дивись частину через region "
+                    "(x0,y0,x1,y1 у частках 0..1, напр. '0,0,0.5,0.5' — верхня ліва чверть) — її буде збільшено. "
+                    "Порівнюй по одній ознаці за раз (силует, пропорції, колір, деталі).",
+                    {"path": {"type": "string", "description": "шлях до картинки або ім'я вкладення"},
+                     "region": {"type": "string", "description": "необов'язково: фрагмент 'x0,y0,x1,y1' у частках 0..1"}},
+                    ["path"], h_view_image))
     from .subagent import INVESTIGATE_TOOL      # лениво: subagent імпортує toolkit
     r.register(INVESTIGATE_TOOL)
+    try:                                         # тули зовнішніх MCP-серверів з налаштувань (Blender тощо)
+        from . import mcp_client
+        for t in mcp_client.make_tools(mcp_client.servers()):
+            r.register(t)
+    except Exception as e:                       # noqa: BLE001 — MCP не має ламати базові тули
+        logs.get("mcp").error("MCP-тули не підключено: %s", e)
     return r

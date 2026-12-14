@@ -159,3 +159,54 @@ def split_data_url(url: str) -> tuple[str, str]:
     """'data:image/png;base64,XXXX' → ('image/png', 'XXXX'); для Ollama потрібен чистий base64."""
     m = re.match(r"data:([^;,]+);base64,(.*)$", url or "", re.DOTALL)
     return (m.group(1), m.group(2)) if m else ("", "")
+
+
+ZOOM_MAX = 4.0                         # у скільки разів максимум збільшуємо вирізаний фрагмент
+
+
+def parse_region(v) -> tuple[float, float, float, float] | None:
+    """'0.2,0.1,0.6,0.5' або [0.2, 0.1, 0.6, 0.5] → частки (x0, y0, x1, y1) від ширини/висоти; None — уся картинка."""
+    if v in (None, "", []):
+        return None
+    try:
+        parts = [float(x) for x in (re.split(r"[,\s;]+", v.strip()) if isinstance(v, str) else v)]
+    except (TypeError, ValueError):
+        raise ValueError("region: чотири числа x0,y0,x1,y1 у частках 0..1, напр. 0.25,0,0.75,0.5") from None
+    if len(parts) != 4:
+        raise ValueError("region: потрібно рівно чотири числа x0,y0,x1,y1 (частки 0..1)")
+    x0, y0, x1, y1 = (min(1.0, max(0.0, p)) for p in parts)
+    if x1 - x0 < 0.02 or y1 - y0 < 0.02:
+        raise ValueError("region: замала або перевернута область (x1>x0, y1>y0)")
+    return x0, y0, x1, y1
+
+
+def for_model(data: bytes, mime: str = "", region=None, max_side: int = MAX_SIDE) -> str | None:
+    """Картинка для моделі (data-URL): довга сторона ≤ max_side. З region — лише цей фрагмент, ЗБІЛЬШЕНИЙ до max_side
+    (до ZOOM_MAX разів): слабкий зір краще бачить деталь, коли вона займає весь кадр. None — не картинка."""
+    mime = sniff(data) or mime
+    if not mime:
+        return None
+    if not PIL_OK:
+        if region is not None:
+            raise ValueError("вирізати фрагмент неможливо: немає Pillow")
+        return data_url(data, mime) if len(data) <= MAX_PLAIN_BYTES else None
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img)
+    if img.mode not in ("RGB", "RGBA", "L"):
+        img = img.convert("RGBA")
+    w, h = img.size
+    if region is not None:
+        x0, y0, x1, y1 = region
+        img = img.crop((int(x0 * w), int(y0 * h), max(int(x0 * w) + 1, int(x1 * w)), max(int(y0 * h) + 1, int(y1 * h))))
+        w, h = img.size
+        k = min(ZOOM_MAX, max_side / max(w, h))
+    else:
+        k = min(1.0, max_side / max(w, h))
+    if abs(k - 1.0) > 0.01:
+        img = img.resize((max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS)
+    buf = io.BytesIO()
+    if img.mode == "RGBA":
+        img.save(buf, "PNG", optimize=True)
+        return data_url(buf.getvalue(), "image/png")
+    img.convert("RGB").save(buf, "JPEG", quality=90)
+    return data_url(buf.getvalue(), "image/jpeg")

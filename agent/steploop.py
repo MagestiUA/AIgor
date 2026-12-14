@@ -101,6 +101,29 @@ class LoopHooks:
         return None
 
 
+IMAGE_MSG_MARK = "[Зображення від інструментів"
+IMAGES_DROPPED = "[Зображення від інструментів — прибрано з історії, щоб не надсилати повторно; потрібне — подивись знову.]"
+
+
+def attach_tool_images(messages: list, ctx) -> None:
+    """Картинки, які тули поклали в ctx.pending_images (view_image, MCP-скриншоти), — моделі окремим user-повідомленням
+    (роль tool в OpenAI API картинок не несе). Картинки з попередніх раундів прибираємо: кожна коштує сотні-тисячі
+    токенів і (у Strata) кодування на CPU на КОЖЕН запит. Ліміт на раунд — images.MAX_IMAGES_PER_REQUEST."""
+    pend = list(getattr(ctx, "pending_images", None) or [])
+    if not pend:
+        return
+    ctx.pending_images.clear()
+    from .images import MAX_IMAGES_PER_REQUEST
+    for m in messages:
+        if m.get("role") == "user" and m.get("images") and str(m.get("content", "")).startswith(IMAGE_MSG_MARK):
+            m.pop("images", None)
+            m["content"] = IMAGES_DROPPED
+    keep = pend[-MAX_IMAGES_PER_REQUEST:]
+    note = f" (показано останні {len(keep)} з {len(pend)})" if len(pend) > len(keep) else ""
+    messages.append({"role": "user", "content": f"{IMAGE_MSG_MARK}: {len(keep)}{note}. Розглянь їх уважно.]",
+                     "images": keep})
+
+
 async def run_loop(messages: list, *, registry, ctx, client, hooks: LoopHooks, cfg: LoopConfig) -> LoopResult:
     """Крутити цикл, поки модель не завершить крок / не спрацює запобіжник. `messages` змінюється на місці."""
     guard, reads = LoopGuard(), ReadStreak(cfg.read_warn, cfg.read_force)
@@ -161,6 +184,7 @@ async def run_loop(messages: list, *, registry, ctx, client, hooks: LoopHooks, c
             guard.observe(name, args, result)
             reads.observe(name, args)
             await hooks.after_tool(name, args, result)
+        attach_tool_images(messages, ctx)
         verdict = guard.check()
         if verdict:
             kind, reason = verdict

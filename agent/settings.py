@@ -16,6 +16,7 @@ DEFAULT = {
     "llm_port": "",
     "llm_api_key": "",         # лежить у файлі користувача відкритим текстом
     "llm_model": "",           # "" = перша модель із /v1/models
+    "mcp_servers": [],         # MCP-сервери: [{name, command, args, env, enabled}] — тули mcp__<name>__<tool>
     "strata_dir": "",          # тека Strata (terminal\\current\\bin\\strata.cmd): Ігорь сам запускає її, якщо мовчить
     "llm_context": "",         # розмір вікна моделі в токенах (локальна модель на «серверному» профілі); "" = 262144
     # «Милиці» для слабкої/нестандартної локальної моделі (agent/limits.py: просочені виклики тулів, nudge, повтор при

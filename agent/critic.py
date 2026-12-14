@@ -35,7 +35,7 @@ MAX_ITERS = 20                             # дій критика за одну
 DIFF_PER_FILE = 8000                       # символів diff на файл у промпті (решту критик дочитає read_file)
 DIFF_TOTAL = 40000
 MEM_MAX = 30                               # скільки команд пам'ятаємо на проєкт
-CRITIC_TOOLS = ("read_file", "search", "list_dir")
+CRITIC_TOOLS = ("read_file", "search", "list_dir", "view_image")
 
 SYSTEM = (
     "You are an independent CRITIC (QA reviewer) in a coding team. Other agents have just changed a project to fulfil "
@@ -51,8 +51,11 @@ SYSTEM = (
     "the project docs name them as the way to check. If a check must write files (a test database, output), put them "
     "in a fresh temporary directory (e.g. Python's tempfile) - never into the project's own data or a fixed path like "
     "/tmp - and do not leave them behind. "
+    "For VISUAL results (3D models, renders, images, UI) do not judge from code alone: look at the result - render or "
+    "screenshot it with the available tools and open it with view_image, together with the reference if there is one. "
+    "Compare ONE property at a time (silhouette, proportions, colours, small details) and zoom into parts with region. "
     "Report only problems you can PROVE: a command and its output, or file:line with the quoted code and why it is "
-    "wrong. No style preferences, no hypothetical issues. When done, write your findings briefly WITHOUT tool calls; "
+    "wrong (for a visual problem: the image path, region and what exactly differs). No style preferences, no hypothetical issues. When done, write your findings briefly WITHOUT tool calls; "
     "the verdict will be requested as JSON afterwards. Answer in the user's language."
 )
 FINALIZE = ("Досить перевірок. Коротко підсумуй, що саме перевірено (якими командами/файлами) і які проблеми ДОВЕДЕНО "
@@ -150,12 +153,26 @@ def changes_since(root, files: list[str], since_ts: float) -> str:
 
 
 # ── Дозвіл на запуск ─────────────────────────────────────────────────────────────────────────────────────────
+def _mcp_names() -> list[str]:
+    try:
+        from .mcp_client import mcp_tool_names
+        return mcp_tool_names()
+    except Exception:                                   # noqa: BLE001 — без MCP критик працює як раніше
+        return []
+
+
 def make_gate(mode: str, root, confirm):
     """async gate(name, args) -> текст відмови | None (дозволено). confirm(text) -> bool — діалог користувача."""
     mem = load_memory(root)
     known = set(mem["approved"]) | set(mem["worked"])
 
     async def gate(name: str, args: dict) -> str | None:
+        if name.startswith("mcp__"):                     # дія в зовнішній програмі (напр. Blender): як команда
+            if mode == "deny":
+                return DENY_TEXT
+            if mode == "allow" or await confirm(f"🧪 Критик хоче викликати {name}:\n{str(args)[:800]}"):
+                return None
+            return f"користувач не дозволив {name}. Перевір інакше і вкажи у вердикті, що цю перевірку не виконано."
         if name != "run_shell":
             return None
         cmd = str((args or {}).get("command") or "").strip()
@@ -285,7 +302,7 @@ async def review(ui, client, *, root, task: str, files: list[str], since_ts: flo
     doc = (await asyncio.to_thread(load_project_doc, root)) or ""
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": build_prompt(task, files, diff, bad, mode, memory, doc)}]
-    names = list(CRITIC_TOOLS) + ([] if mode == "deny" else ["run_shell"])
+    names = list(CRITIC_TOOLS) + ([] if mode == "deny" else ["run_shell", *_mcp_names()])
     ctx = ToolContext(root=Path(root), permissions={"edits": "off", "shell": "auto"}, client=client,
                       extra_roots=[Path(x) for x in extra_roots])
     hooks = ExpertHooks(ui.loop_hooks(), make_gate(mode, root, ui.confirm))

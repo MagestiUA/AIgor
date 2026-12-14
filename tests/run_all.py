@@ -22,7 +22,7 @@ TESTS = Path(__file__).resolve().parent
 
 
 def run_one(path: Path, timeout: int) -> tuple[str, str, float, str]:
-    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8", "LCA_NO_MCP": "1"}   # без MCP з налаштувань
     t0 = time.time()
     if path.name == "test_settings.py":
         try:
