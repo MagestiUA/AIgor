@@ -121,7 +121,7 @@ read all files correctly in 12/12 runs. Details are in [docs/uk/CRUTCHES.md](uk/
   name `qwen`, thinking via `reasoning_effort` (`off`/`high`), 320k window by default (Strata's `--context 320k`), short retries. `agent/strata.py`
   starts Strata on the first refused connection when its folder is set (`strata_dir`): not while GPU-heavy apps run
   (Unreal Editor, the game), never downloads the engine, uses the Claude app's virtualized `%LOCALAPPDATA%` when the
-  engine lives there, prints `STRATA_STARTED:<dir>` so `main.py` stops it on exit.
+  engine lives there, announces `STRATA_STARTED:<dir>` through a file (`agent/children.py`; a windowed .exe has no worker stdout) so `main.py` stops it on exit.
 - **Ollama:** one model for every role, `num_ctx` from settings, flash attention + q4_0 KV cache when AIgor starts
   the server itself. Role profiles only switch thinking, temperature and DRY sampling.
 - **OpenAI-compatible:**

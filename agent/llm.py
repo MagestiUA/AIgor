@@ -72,7 +72,8 @@ class OllamaClient:
         # сервера Ollama й завершити його при закритті застосунку. Друкуємо ЛИШЕ
         # тут, коли МИ САМІ підняли сервер — якщо він уже працював ззовні (early
         # return вище), main.py нічого не отримає й не торкне чужий інстанс.
-        print(f"OLLAMA_SERVER_PID:{proc.pid}", flush=True)
+        from .children import announce
+        announce(f"OLLAMA_SERVER_PID:{proc.pid}")
         for _ in range(retries):
             time.sleep(delay)
             try:

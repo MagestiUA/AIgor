@@ -197,17 +197,41 @@ OLLAMA_PID_RE = re.compile(r"OLLAMA_SERVER_PID:(\d+)")
 STRATA_RE = re.compile(r"STRATA_STARTED:(.+)")
 
 
+def _note_child(srv_state: dict, line: str) -> None:
+    m = OLLAMA_PID_RE.search(line)
+    if m:
+        srv_state["ollama_pid"] = int(m.group(1))
+    m = STRATA_RE.search(line)
+    if m:
+        srv_state["strata_dir"] = m.group(1).strip()
+
+
+def _stop_children(srv_state: dict, log) -> None:
+    """Зупинити Ollama/Strata, які підняв ЦЕЙ запуск Ігоря (сигнали — agent/children.py)."""
+    from agent import children
+    f = srv_state.get("file")
+    for line in children.read(f):
+        _note_child(srv_state, line)
+    _stop_ollama(srv_state.get("ollama_pid"))
+    _stop_strata(srv_state.get("strata_dir"), log)
+    if f:
+        Path(f).unlink(missing_ok=True)
+
+
 def _start_proc(cmd: list[str], cwd: str | None = None) -> tuple[subprocess.Popen, "queue.Queue[str]", dict]:
     """Підняти дочірній процес. Фоновий потік читає його stdout: друкує кожен рядок
     (лог лишається видимий у консолі), пише його в igor-server.log, виловлює рядок
     "App running at: <url>" (dev) і "OLLAMA_SERVER_PID:<pid>" (agent.llm._ensure_server) —
     щоб завершити Ollama при виході, але лише якщо ЦЕЙ запуск її й підняв."""
-    env = {**os.environ, "REFLEX_TELEMETRY_ENABLED": "false", "PYTHONIOENCODING": "utf-8"}
+    from agent import children
+    sig_file = children.new_file()                # сигнали бекенда про підняті сервери (у .exe stdout воркера губиться)
+    env = {**os.environ, "REFLEX_TELEMETRY_ENABLED": "false", "PYTHONIOENCODING": "utf-8",
+           children.ENV: str(sig_file)}
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", bufsize=1,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     url_q: "queue.Queue[str]" = queue.Queue(maxsize=1)
-    srv_state: dict = {"ollama_pid": None, "strata_dir": None}
+    srv_state: dict = {"ollama_pid": None, "strata_dir": None, "file": sig_file}
     found = False
     try:
         from agent import logs as _logs
@@ -229,12 +253,7 @@ def _start_proc(cmd: list[str], cwd: str | None = None) -> tuple[subprocess.Pope
                 if m:
                     found = True
                     url_q.put(m.group(1))
-            m2 = OLLAMA_PID_RE.search(line)
-            if m2:
-                srv_state["ollama_pid"] = int(m2.group(1))
-            m3 = STRATA_RE.search(line)
-            if m3:                                  # Strata підняв agent.strata.ensure_running — зупинимо при виході
-                srv_state["strata_dir"] = m3.group(1).strip()
+            _note_child(srv_state, line)
         if not found:
             url_q.put("")   # процес завершився, не дочекавшись рядка з URL
 
@@ -283,7 +302,8 @@ def _stop_strata(d: str | None, log) -> None:
     if d:
         log.info("зупиняю Strata, яку запустив Ігорь")
         from agent import strata
-        strata.stop(d)
+        ok, out = strata.stop(d)
+        (log.info if ok else log.error)("Strata %s: %s", "зупинена" if ok else "НЕ зупинилась", out)
 
 
 def _free_port() -> int:
@@ -433,8 +453,7 @@ def _run_prod(no_window: bool) -> None:
     finally:
         log.info("зупиняю сервер (код виходу=%s)", proc.poll())
         _stop_server(proc)
-        _stop_ollama(srv_state.get("ollama_pid"))
-        _stop_strata(srv_state.get("strata_dir"), log)
+        _stop_children(srv_state, log)
         updater.launch_pending_update(log)             # якщо користувач натиснув «Оновити» — підмінити exe й запустити нову
 
 
@@ -474,8 +493,7 @@ def main() -> None:
     finally:
         log.info("зупиняю сервер (код виходу=%s)", proc.poll())
         _stop_server(proc)
-        _stop_ollama(srv_state.get("ollama_pid"))
-        _stop_strata(srv_state.get("strata_dir"), log)
+        _stop_children(srv_state, log)
 
 
 if __name__ == "__main__":

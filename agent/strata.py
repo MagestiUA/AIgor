@@ -9,7 +9,7 @@
   * нічого не завантажуємо: якщо рушія Strata немає, кажемо про це (launch --yes міг би сам його качати);
   * рушій Strata живе в %LOCALAPPDATA%\\Strata. Якщо Strata ставили із застосунку Claude (MSIX), він лежить у
     віртуалізованому %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Local — тоді підставляємо цю теку як LOCALAPPDATA;
-  * якщо Strata підняли МИ, друкуємо STRATA_STARTED:<тека> — main.py зупинить її при закритті Ігоря.
+  * якщо Strata підняли МИ, повідомляємо STRATA_STARTED:<тека> (agent/children.py) — main.py зупинить її при закритті Ігоря.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import requests
 
-from . import logs
+from . import children, logs
 
 BLOCKERS = ("UnrealEditor", "FishingDreams")
 LAUNCH_ARGS = ["launch", "--model", "ud-iq4_xs", "--family", "qwen4-35b-a3b", "--context", "320k", "--kv", "q4_0",
@@ -142,6 +142,8 @@ def ensure_running(base_url: str, settings: dict | None = None) -> tuple[bool, s
         if set_vision_tokens(local):
             log.info("Strata: картинка — до %d токенів", VISION_TOKENS)
         log.info("запускаю Strata з %s (LOCALAPPDATA=%s)", d, local)
+        # ДО запуску: якщо Ігоря закриють, поки модель вантажиться (~1 хв), її теж треба зупинити
+        children.announce(f"STRATA_STARTED:{d}")
         t0 = time.monotonic()
         try:
             r = subprocess.run([str(launcher(d)), *LAUNCH_ARGS, "--data-dir", str(d / "models")], env=_env(d, local),
@@ -158,16 +160,17 @@ def ensure_running(base_url: str, settings: dict | None = None) -> tuple[bool, s
         if r.returncode != 0:
             log.warning("launch повернув код %s, але Strata піднялась сама", r.returncode)
         log.info("Strata запущена за %.0f с", time.monotonic() - t0)
-        print(f"STRATA_STARTED:{d}", flush=True)         # main.py зупинить її при закритті Ігоря
         return True, ""
 
 
-def stop(d: str | Path) -> None:
-    """Зупинити Strata (лише ту, яку запустив Ігорь — викликає main.py)."""
+def stop(d: str | Path) -> tuple[bool, str]:
+    """Зупинити Strata (лише ту, яку запустив Ігорь — викликає main.py). (ok, останні рядки виводу)."""
     d = Path(d)
     local = engine_localappdata() or os.environ.get("LOCALAPPDATA", "")
     try:
-        subprocess.run([str(launcher(d)), "launch", "--stop"], env=_env(d, local), stdin=subprocess.DEVNULL,
-                       capture_output=True, timeout=60, creationflags=_NO_WINDOW)
-    except Exception:                                    # noqa: BLE001
-        pass
+        r = subprocess.run([str(launcher(d)), "launch", "--stop"], env=_env(d, local), stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+                           creationflags=_NO_WINDOW)
+    except Exception as e:                               # noqa: BLE001 — закриття Ігоря не має падати
+        return False, str(e)
+    return r.returncode == 0, " | ".join((r.stdout + r.stderr).strip().splitlines()[-3:])
