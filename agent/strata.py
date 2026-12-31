@@ -26,15 +26,15 @@ from . import children, logs
 
 BLOCKERS = ("UnrealEditor", "FishingDreams")
 LAUNCH_ARGS = ["launch", "--model", "ud-iq4_xs", "--family", "qwen4-35b-a3b", "--context", "320k", "--kv", "q4_0",
-               "--vision", "cpu", "--tune", "skip", "--access", "local", "--port", "8080", "--yes", "--no-tui"]
+               "--vision", "gpu", "--tune", "skip", "--access", "local", "--port", "8080", "--yes", "--no-tui"]
 LAUNCH_TIMEOUT = 600
 # launch буває здається раніше за саму Strata («the launcher lost the host while the model started»): поки 20 ГБ моделі
 # вантажаться в RAM, Windows підвисає, launch вважає сервер мертвим і виходить з кодом 6 — а сервер за хвилину
 # відповідає. Тому після провалу launch ще чекаємо сервер.
 LATE_WAIT = 180
-# Скільки токенів отримує картинка. Strata для зору на процесорі ставить 300 (~640x480) — дрібні деталі розмиваються.
-# 1024 (~1280x800) помітно точніше (рифлення, кількість ручок, без вигаданих деталей) ціною ~10 с кодування на картинку.
-# launch бере це значення із «запам'ятованого» конфігу моделі (install\strata-<модель>.json, ключ vision.max_tokens).
+# Зір: на відеокарті й до 1024 токенів на картинку (~1280x800). Strata на карті < 24 ГБ сама ставить процесор і 300
+# токенів (~640x480): дрібні деталі розмиваються, а 1024 на процесорі кодуються ~10 с. Для Qwen4 launch ігнорує слово
+# `--vision gpu` — пристрій і ліміт він бере із «запам'ятованого» конфігу моделі (install\strata-<модель>.json, vision).
 VISION_TOKENS = 1024
 INSTALL_CFG = "strata-qwen4-35b-a3b-ud-iq4_xs.json"
 _lock = threading.Lock()
@@ -76,16 +76,17 @@ def engine_localappdata(environ=None) -> str | None:
     return None
 
 
-def set_vision_tokens(local: str, tokens: int = VISION_TOKENS) -> bool:
-    """Записати ліміт токенів картинки в конфіг моделі Strata (його читає launch). True — змінили. Конфігу ще немає
-    (перший запуск після встановлення) — нічого: Strata створить свій, а ліміт піднімемо наступного разу."""
+def set_vision_config(local: str, tokens: int = VISION_TOKENS) -> bool:
+    """Записати зір на відеокарті й ліміт токенів картинки в конфіг моделі Strata (його читає launch). True — змінили. Конфігу ще немає
+    (перший запуск після встановлення) — нічого: Strata створить свій, а ми виправимо його наступного разу."""
     p = Path(local) / "Strata" / "install" / INSTALL_CFG
     try:
         cfg = json.loads(p.read_text(encoding="utf-8-sig"))
         vis = cfg.get("vision")
-        if not isinstance(vis, dict) or vis.get("max_tokens") == tokens:
+        wanted = {"gpu": True, "max_tokens": tokens}
+        if not isinstance(vis, dict) or all(vis.get(k) == v for k, v in wanted.items()):
             return False
-        vis["max_tokens"] = tokens
+        vis.update(wanted)
         p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
     except (OSError, ValueError):
@@ -139,8 +140,8 @@ def ensure_running(base_url: str, settings: dict | None = None) -> tuple[bool, s
         if local is None:
             return False, "Strata не запущена, а її рушій не знайдено (%LOCALAPPDATA%\\Strata). Встановіть Strata."
         log = logs.get("llm")
-        if set_vision_tokens(local):
-            log.info("Strata: картинка — до %d токенів", VISION_TOKENS)
+        if set_vision_config(local):
+            log.info("Strata: зір на відеокарті, до %d токенів на картинку", VISION_TOKENS)
         log.info("запускаю Strata з %s (LOCALAPPDATA=%s)", d, local)
         # ДО запуску: якщо Ігоря закриють, поки модель вантажиться (~1 хв), її теж треба зупинити
         children.announce(f"STRATA_STARTED:{d}")

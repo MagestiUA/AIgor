@@ -134,15 +134,15 @@ def main() -> None:
         assert False
     except RuntimeError as e:
         assert "UnrealEditor" in str(e)
-    # ліміт токенів картинки: правимо лише vision.max_tokens конфігу моделі, решту не чіпаємо
+    # ліміт токенів картинки: правимо лише vision.gpu/max_tokens конфігу моделі, решту не чіпаємо
     loc = tmp / "vt"
-    assert not strata.set_vision_tokens(str(loc))                      # конфігу ще немає — нічого
+    assert not strata.set_vision_config(str(loc))                      # конфігу ще немає — нічого
     cfgp = loc / "Strata" / "install" / strata.INSTALL_CFG
     cfgp.parent.mkdir(parents=True)
     cfgp.write_text(json.dumps({"ctx": 327680, "vision": {"gpu": False, "max_tokens": 300}}), encoding="utf-8")
-    assert strata.set_vision_tokens(str(loc)) and not strata.set_vision_tokens(str(loc))
+    assert strata.set_vision_config(str(loc)) and not strata.set_vision_config(str(loc))
     got = json.loads(cfgp.read_text(encoding="utf-8"))
-    assert got == {"ctx": 327680, "vision": {"gpu": False, "max_tokens": strata.VISION_TOKENS}}, got
+    assert got == {"ctx": 327680, "vision": {"gpu": True, "max_tokens": strata.VISION_TOKENS}}, got
     print("OK: strata — тека, рушій (віртуалізований AppData), блокувальники, запуск/провал, автозапуск у клієнті")
 
 
